@@ -36,14 +36,14 @@ whole trace visible.
 - **Refs:** `compose.yaml`; `components/local/`; blueprint `02-tech-ladder.md` (cards 10–11)
 
 ### P1-03 · API service accepts a run
-- **Status:** in-progress
+- **Status:** done
 - **Story:** As a user, I can submit a resume and job posting and get a run ID back immediately.
 - **Acceptance criteria:**
-  - [ ] `apps/api`: FastAPI app with `GET /health` and `POST /runs`
-  - [ ] `POST /runs` validates the body as `RunRequest` and publishes it to the Dapr `jobs` component
-  - [ ] Invalid input returns HTTP 422; tests cover valid and invalid requests (Dapr mocked)
-  - [ ] Runs locally with `dapr run`; the message is visible in RabbitMQ
-  - [ ] `make api` (or similar) starts it; documented in README
+  - [x] `apps/api`: FastAPI app with `GET /health` and `POST /runs`
+  - [x] `POST /runs` validates the body as `RunRequest` and publishes it to the Dapr `jobs` component
+  - [x] Invalid input returns HTTP 422; tests cover valid and invalid requests (Dapr mocked)
+  - [x] Runs locally with `dapr run`; the message is visible in RabbitMQ
+  - [x] `make api` (or similar) starts it; documented in README
 - **Refs:** AGENTS.md §3; blueprint `01-how-it-works.md` (step 0)
 
 ### P1-04 · Worker processes a run
