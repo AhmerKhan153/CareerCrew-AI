@@ -4,6 +4,7 @@ from careercrew_contracts.models import (
     Importance,
     JobRequirement,
     JobRequirements,
+    RunAccepted,
     RunRequest,
     RunStatus,
 )
@@ -12,6 +13,7 @@ __all__ = [
     "Importance",
     "JobRequirement",
     "JobRequirements",
+    "RunAccepted",
     "RunRequest",
     "RunStatus",
 ]

@@ -34,6 +34,14 @@ class RunRequest(_Contract):
     job_posting: str = Field(min_length=20, description="Raw, untrusted job posting text.")
 
 
+class RunAccepted(_Contract):
+    """What the API returns from `POST /runs`: the run is queued, not finished."""
+
+    schema_version: Literal["1"] = "1"
+    run_id: str
+    status: RunStatus
+
+
 class Importance(StrEnum):
     MUST = "must"
     NICE = "nice"

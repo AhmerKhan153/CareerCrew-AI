@@ -1,7 +1,14 @@
 import pytest
 from pydantic import ValidationError
 
-from careercrew_contracts import Importance, JobRequirement, JobRequirements, RunRequest
+from careercrew_contracts import (
+    Importance,
+    JobRequirement,
+    JobRequirements,
+    RunAccepted,
+    RunRequest,
+    RunStatus,
+)
 
 POSTING = "We are hiring a Cloud AI Engineer with Azure and Python experience."
 
@@ -40,3 +47,12 @@ def test_round_trip_json() -> None:
         requirements=[JobRequirement(requirement="Azure", importance=Importance.MUST)],
     )
     assert JobRequirements.model_validate_json(original.model_dump_json()) == original
+
+
+def test_run_accepted_carries_id_status_and_version() -> None:
+    accepted = RunAccepted(run_id="abc", status=RunStatus.QUEUED)
+    assert accepted.model_dump(mode="json") == {
+        "schema_version": "1",
+        "run_id": "abc",
+        "status": "queued",
+    }
