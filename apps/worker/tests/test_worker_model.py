@@ -39,7 +39,7 @@ def _replying(body: dict[str, object]) -> httpx2.MockTransport:
 
 def test_returns_the_text_of_a_recorded_ollama_reply() -> None:
     assert _complete(_replying(RECORDED)) == (
-        "Cloud AI Engineer position requiring Azure and Python experience."
+        "Cloud AI Engineer role requiring Azure and Python experience."
     )
 
 

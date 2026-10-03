@@ -14,7 +14,7 @@ from careercrew_contracts import RunRequest
 from careercrew_dapr import DaprRunStateStore
 from careercrew_ports import ChatModel, RunStateError, RunStateStore
 from careercrew_worker.model import OpenAIChatModel
-from careercrew_worker.processor import process_run
+from careercrew_worker.processor import SummaryPrompt, process_run
 from careercrew_worker.settings import Settings, load_settings
 
 logger = logging.getLogger(__name__)
@@ -95,6 +95,9 @@ def create_app(model: ChatModel | None = None, run_states: RunStateStore | None 
         app.state.model = model
         app.state.run_states = run_states
     app.state.settings = load_settings()
-    app.state.prompt = load_prompt("placeholder_summary", version=1)
+    app.state.prompt = SummaryPrompt(
+        system=load_prompt("placeholder_summary", version=1),
+        reminder=load_prompt("placeholder_summary_reminder", version=1),
+    )
     app.include_router(router)
     return app

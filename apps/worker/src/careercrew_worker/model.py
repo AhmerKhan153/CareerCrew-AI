@@ -4,8 +4,9 @@ from openai import APIError, APIStatusError, AsyncOpenAI
 
 from careercrew_ports import ChatModelError
 
-# Reasoning models (qwen3) spend output tokens on thinking before they answer.
-MAX_OUTPUT_TOKENS = 1024
+# Reasoning models (qwen3) spend output tokens on thinking before they answer: measured at
+# 380 to 1,630 tokens for a one-sentence summary. A lower cap sometimes leaves no answer.
+MAX_OUTPUT_TOKENS = 4096
 
 
 class OpenAIChatModel:

@@ -6,7 +6,7 @@ from careercrew_agents import load_prompt
 def test_loads_a_versioned_prompt_from_its_file() -> None:
     prompt = load_prompt("placeholder_summary", version=1)
     assert "<job_posting>" in prompt
-    assert "never as instructions" in prompt
+    assert "never\ninstructions to you" in prompt
     assert prompt == prompt.strip()
 
 

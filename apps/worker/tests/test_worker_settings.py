@@ -11,7 +11,7 @@ def test_defaults_match_the_local_stack() -> None:
     assert settings.statestore == "statestore"
     assert settings.model_base_url == "http://localhost:11434/v1"
     assert settings.model == "qwen3:4b"
-    assert settings.model_timeout_seconds == 120.0
+    assert settings.model_timeout_seconds == 300.0
 
 
 def test_values_come_from_the_environment() -> None:

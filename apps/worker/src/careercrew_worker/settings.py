@@ -29,7 +29,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         statestore=source.get("DAPR_STATESTORE", "statestore"),
         model_base_url=source.get("MODEL_BASE_URL", "http://localhost:11434/v1"),
         model=source.get("MODEL_READER", "qwen3:4b"),
-        model_timeout_seconds=_seconds(source.get("MODEL_TIMEOUT_SECONDS", "120")),
+        model_timeout_seconds=_seconds(source.get("MODEL_TIMEOUT_SECONDS", "300")),
     )
 
 

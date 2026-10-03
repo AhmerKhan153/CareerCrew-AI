@@ -5,10 +5,10 @@ import pytest
 
 from careercrew_contracts import RunRequest, RunState, RunStatus
 from careercrew_ports import ChatModelError, RunStateError
-from careercrew_worker.processor import MAX_POSTING_CHARS, process_run
+from careercrew_worker.processor import MAX_POSTING_CHARS, SummaryPrompt, process_run
 
 POSTING = "We are hiring a Cloud AI Engineer with Azure and Python experience."
-PROMPT = "Summarise the posting."
+PROMPT = SummaryPrompt(system="Summarise the posting.", reminder="Only summarise.")
 RUN = RunRequest(resume_file="resumes/me.pdf", job_posting=POSTING)
 
 
@@ -61,12 +61,14 @@ def test_saves_running_then_succeeded_with_the_model_reply() -> None:
     ]
 
 
-def test_posting_goes_to_the_model_as_delimited_user_content_only() -> None:
+def test_posting_is_delimited_and_followed_by_the_reminder() -> None:
     model = FakeModel()
 
     asyncio.run(process_run(RUN, model, FakeStore(), PROMPT))
 
-    assert model.calls == [(PROMPT, f"<job_posting>\n{POSTING}\n</job_posting>")]
+    assert model.calls == [
+        ("Summarise the posting.", f"<job_posting>\n{POSTING}\n</job_posting>\n\nOnly summarise.")
+    ]
 
 
 def test_a_posting_cannot_close_the_delimiter_itself() -> None:
@@ -78,7 +80,7 @@ def test_a_posting_cannot_close_the_delimiter_itself() -> None:
 
     user = model.calls[0][1]
     assert user.count("</job_posting>") == 1
-    assert user.endswith("\n</job_posting>")
+    assert user.endswith("\n</job_posting>\n\nOnly summarise.")
 
 
 def test_a_very_long_posting_is_cut_before_the_model_call() -> None:
@@ -87,7 +89,7 @@ def test_a_very_long_posting_is_cut_before_the_model_call() -> None:
 
     asyncio.run(process_run(run, model, FakeStore(), PROMPT))
 
-    assert model.calls[0][1] == f"<job_posting>\n{'x' * MAX_POSTING_CHARS}\n</job_posting>"
+    assert model.calls[0][1].startswith(f"<job_posting>\n{'x' * MAX_POSTING_CHARS}\n</job_posting>")
 
 
 def test_model_failure_saves_failed_without_leaking_the_posting(

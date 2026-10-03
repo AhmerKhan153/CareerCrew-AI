@@ -2,6 +2,7 @@
 
 import logging
 import re
+from dataclasses import dataclass
 
 from careercrew_contracts import RunRequest, RunState, RunStatus
 from careercrew_ports import ChatModel, ChatModelError, RunStateStore
@@ -14,8 +15,16 @@ _FINISHED = frozenset({RunStatus.SUCCEEDED, RunStatus.FAILED})
 _POSTING_TAG = re.compile(r"</?\s*job_posting\s*>", re.IGNORECASE)
 
 
+@dataclass(frozen=True)
+class SummaryPrompt:
+    """The two prompt texts around the posting: the task before it, a reminder after it."""
+
+    system: str
+    reminder: str
+
+
 async def process_run(
-    request: RunRequest, model: ChatModel, run_states: RunStateStore, prompt: str
+    request: RunRequest, model: ChatModel, run_states: RunStateStore, prompt: SummaryPrompt
 ) -> None:
     """Make one model call for the run and save the outcome.
 
@@ -30,7 +39,9 @@ async def process_run(
 
     await run_states.save(RunState(run_id=run_id, status=RunStatus.RUNNING))
     try:
-        result = await model.complete(system=prompt, user=_as_user_message(request.job_posting))
+        result = await model.complete(
+            system=prompt.system, user=_as_user_message(request.job_posting, prompt.reminder)
+        )
     except ChatModelError as exc:
         logger.warning("Run %s failed: %s", run_id, exc)
         await run_states.save(RunState(run_id=run_id, status=RunStatus.FAILED, error=str(exc)))
@@ -38,7 +49,10 @@ async def process_run(
     await run_states.save(RunState(run_id=run_id, status=RunStatus.SUCCEEDED, result=result))
 
 
-def _as_user_message(job_posting: str) -> str:
-    """Wrap the untrusted posting in tags it cannot close itself, so it stays data."""
+def _as_user_message(job_posting: str, reminder: str) -> str:
+    """Wrap the untrusted posting in tags it cannot close itself, so it stays data.
+
+    The reminder comes last: a small model tends to obey whatever it read most recently.
+    """
     posting = _POSTING_TAG.sub("", job_posting)[:MAX_POSTING_CHARS]
-    return f"<job_posting>\n{posting}\n</job_posting>"
+    return f"<job_posting>\n{posting}\n</job_posting>\n\n{reminder}"
