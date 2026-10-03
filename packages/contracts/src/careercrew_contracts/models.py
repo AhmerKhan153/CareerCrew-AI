@@ -1,0 +1,53 @@
+"""First contracts. Every message between services or workflow steps is defined here.
+
+Changing a model's shape means bumping its ``schema_version`` and updating every user
+(AGENTS.md §3).
+"""
+
+from enum import StrEnum
+from typing import Literal
+from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class _Contract(BaseModel):
+    """Base for all contracts: immutable, and unknown fields are rejected."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class RunStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    WAITING_FOR_APPROVAL = "waiting_for_approval"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
+class RunRequest(_Contract):
+    """What the API publishes to the `jobs` topic to start a tailoring run."""
+
+    schema_version: Literal["1"] = "1"
+    run_id: str = Field(default_factory=lambda: uuid4().hex)
+    resume_file: str = Field(min_length=1, description="Path or key of the uploaded resume file.")
+    job_posting: str = Field(min_length=20, description="Raw, untrusted job posting text.")
+
+
+class Importance(StrEnum):
+    MUST = "must"
+    NICE = "nice"
+
+
+class JobRequirement(_Contract):
+    requirement: str = Field(min_length=2)
+    importance: Importance
+
+
+class JobRequirements(_Contract):
+    """What the Reader agent returns. The Reader has no tools and may only return this shape."""
+
+    schema_version: Literal["1"] = "1"
+    run_id: str
+    role_title: str
+    requirements: list[JobRequirement] = Field(min_length=1)

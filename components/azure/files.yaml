@@ -1,0 +1,16 @@
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: files
+spec:
+  type: bindings.azure.blobstorage
+  version: v1
+  metadata:
+    - name: accountName
+      value: "{{STORAGE_ACCOUNT}}"
+    - name: containerName
+      value: "careercrew"
+    - name: azureClientId
+      value: "{{MANAGED_IDENTITY_CLIENT_ID}}"
+    - name: decodeBase64
+      value: "true"

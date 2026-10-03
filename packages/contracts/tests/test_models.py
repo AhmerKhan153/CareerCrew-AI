@@ -1,0 +1,42 @@
+import pytest
+from pydantic import ValidationError
+
+from careercrew_contracts import Importance, JobRequirement, JobRequirements, RunRequest
+
+POSTING = "We are hiring a Cloud AI Engineer with Azure and Python experience."
+
+
+def test_run_request_gets_an_id_and_version() -> None:
+    req = RunRequest(resume_file="resumes/me.pdf", job_posting=POSTING)
+    assert req.schema_version == "1"
+    assert len(req.run_id) == 32
+
+
+def test_run_request_rejects_unknown_fields() -> None:
+    with pytest.raises(ValidationError):
+        RunRequest(resume_file="r.pdf", job_posting=POSTING, surprise="x")  # type: ignore[call-arg]
+
+
+def test_run_request_rejects_too_short_posting() -> None:
+    with pytest.raises(ValidationError):
+        RunRequest(resume_file="r.pdf", job_posting="too short")
+
+
+def test_job_requirements_need_at_least_one_requirement() -> None:
+    with pytest.raises(ValidationError):
+        JobRequirements(run_id="abc", role_title="Engineer", requirements=[])
+
+
+def test_contracts_are_immutable() -> None:
+    req = JobRequirement(requirement="Python", importance=Importance.MUST)
+    with pytest.raises(ValidationError):
+        req.requirement = "Java"  # type: ignore[misc]
+
+
+def test_round_trip_json() -> None:
+    original = JobRequirements(
+        run_id="abc",
+        role_title="Cloud AI Engineer",
+        requirements=[JobRequirement(requirement="Azure", importance=Importance.MUST)],
+    )
+    assert JobRequirements.model_validate_json(original.model_dump_json()) == original

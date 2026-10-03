@@ -1,0 +1,9 @@
+# Force Linux line endings everywhere (repo lives on the Windows drive, see ADR-0005)
+* text=auto eol=lf
+*.sh text eol=lf
+
+# Binary files
+*.png binary
+*.jpg binary
+*.pdf binary
+*.docx binary

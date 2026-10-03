@@ -1,0 +1,24 @@
+# Dapr output binding "files" — local backend: Azurite (Blob emulator).
+# Stores uploaded resumes and generated DOCX files. Azure version: components/azure/files.yaml
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: files
+spec:
+  type: bindings.azure.blobstorage
+  version: v1
+  metadata:
+    - name: accountName
+      value: "devstoreaccount1"
+    - name: accountKey
+      secretKeyRef:
+        name: azurite-account-key
+        key: azurite-account-key
+    - name: containerName
+      value: "careercrew"
+    - name: endpoint
+      value: "http://127.0.0.1:10000"
+    - name: decodeBase64
+      value: "true"
+auth:
+  secretStore: secrets

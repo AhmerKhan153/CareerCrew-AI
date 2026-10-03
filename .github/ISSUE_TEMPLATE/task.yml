@@ -1,0 +1,42 @@
+name: Task
+description: One small, checkable piece of the build plan
+labels: [task]
+body:
+  - type: dropdown
+    id: phase
+    attributes:
+      label: Phase
+      options:
+        - "Phase 1 - Local foundation"
+        - "Phase 2 - Agents, locally"
+        - "Phase 3 - Azure + AI-200"
+        - "Phase 4 - DevOps and quality"
+        - "Phase 5 - Kubernetes + stretch"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What
+      description: The thing to build, in one or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What it does for CareerCrew and what it teaches.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: A check anyone can run.
+    validations:
+      required: true
+  - type: textarea
+    id: refs
+    attributes:
+      label: References
+      description: Blueprint sections, ADRs, docs.

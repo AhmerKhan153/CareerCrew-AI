@@ -1,0 +1,12 @@
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: jobs
+spec:
+  type: pubsub.azure.servicebus.queues
+  version: v1
+  metadata:
+    - name: namespaceName
+      value: "{{SERVICEBUS_NAMESPACE}}.servicebus.windows.net"
+    - name: azureClientId
+      value: "{{MANAGED_IDENTITY_CLIENT_ID}}"

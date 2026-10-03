@@ -1,0 +1,16 @@
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: statestore
+spec:
+  type: state.azure.cosmosdb
+  version: v1
+  metadata:
+    - name: url
+      value: "https://{{COSMOS_ACCOUNT}}.documents.azure.com:443/"
+    - name: database
+      value: "careercrew"
+    - name: collection
+      value: "runs"
+    - name: azureClientId
+      value: "{{MANAGED_IDENTITY_CLIENT_ID}}"

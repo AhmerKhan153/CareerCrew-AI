@@ -1,0 +1,15 @@
+# Dapr pub/sub "jobs" — local backend: RabbitMQ. Azure version: components/azure/jobs.yaml
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: jobs
+spec:
+  type: pubsub.rabbitmq
+  version: v1
+  metadata:
+    - name: connectionString
+      value: "amqp://localhost:5672"
+    - name: durable
+      value: "true"
+    - name: deliveryMode
+      value: "2"

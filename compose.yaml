@@ -1,0 +1,42 @@
+# Local stack: free stand-ins for the Azure services (see docs/blueprint/02-tech-ladder.md).
+# Redis for the Dapr state store comes from `dapr init`.
+name: careercrew
+
+services:
+  documentdb:
+    # Open-source DocumentDB (same engine as Azure DocumentDB).
+    # TODO: confirm image name, port and credentials in the DocumentDB README before first use.
+    image: ghcr.io/documentdb/documentdb/documentdb-local:latest
+    ports: ["10260:10260"]
+    restart: unless-stopped
+
+  rabbitmq:
+    # Dapr pub/sub backend locally (Service Bus in Azure). Admin UI: http://localhost:15672
+    image: rabbitmq:4-management
+    ports: ["5672:5672", "15672:15672"]
+    restart: unless-stopped
+
+  azurite:
+    # Blob Storage emulator (Dapr `files` binding locally).
+    image: mcr.microsoft.com/azure-storage/azurite
+    command: azurite-blob --blobHost 0.0.0.0
+    ports: ["10000:10000"]
+    restart: unless-stopped
+
+  aspire:
+    # Traces, logs and metrics UI (Application Insights in Azure). UI: http://localhost:18888
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:latest
+    environment:
+      ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
+    ports: ["18888:18888", "4317:18889"]
+    restart: unless-stopped
+
+  ollama:
+    # Local models (Foundry in Azure). Pull models with: make models
+    image: ollama/ollama
+    ports: ["11434:11434"]
+    volumes: ["ollama:/root/.ollama"]
+    restart: unless-stopped
+
+volumes:
+  ollama:
