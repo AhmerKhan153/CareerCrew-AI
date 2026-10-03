@@ -43,6 +43,17 @@ def test_dapr_error_status_raises_job_publish_error() -> None:
         _publish(transport, run)
 
 
+def test_unknown_component_error_names_the_status_and_dapr_code() -> None:
+    run = RunRequest(resume_file="resumes/me.pdf", job_posting=POSTING)
+    error = {"errorCode": "ERR_PUBSUB_NOT_FOUND", "message": "pubsub jobs is not found"}
+    transport = httpx.MockTransport(lambda _: httpx.Response(404, json=error))
+
+    with pytest.raises(JobPublishError, match=r"404.*ERR_PUBSUB_NOT_FOUND") as raised:
+        _publish(transport, run)
+
+    assert POSTING not in str(raised.value)
+
+
 def test_unreachable_sidecar_raises_job_publish_error() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("connection refused", request=request)

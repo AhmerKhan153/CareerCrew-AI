@@ -51,6 +51,7 @@ curl -X POST http://localhost:8000/runs -H 'content-type: application/json' \
 
 `POST /runs` validates the body as a `RunRequest` and publishes it to the `runs` topic on the Dapr `jobs`
 component (RabbitMQ locally). Invalid input returns 422. `GET /health` returns `{"status":"ok"}`.
+Until the Worker subscribes (story P1-04) RabbitMQ has no queue for the topic, so a queued run is not kept.
 
 ## Layout
 
@@ -60,6 +61,7 @@ AGENTS.md / CLAUDE.md   rules and context for AI assistants
 docs/blueprint/         the locked plan          docs/adr/      decisions
 docs/context/           current state, glossary  docs/runbooks/ troubleshooting
 packages/contracts/     typed messages shared by every service
+packages/ports/         interfaces the apps depend on; adapters implement them
 apps/                   api, worker, coach, mcp, web  (built in Phases 1-2)
 components/             Dapr components: local/ and azure/
 infra/                  Bicep modules (Phase 3)

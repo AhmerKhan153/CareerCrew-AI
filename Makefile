@@ -23,9 +23,13 @@ models: ## Pull the local models used by the agents
 	docker compose exec ollama ollama pull phi4-mini
 	docker compose exec ollama ollama pull nomic-embed-text
 
+API_PORT ?= 8000
+DAPR_HTTP_PORT ?= 3500
+
 api: ## Start the API with its Dapr sidecar (http://localhost:8000; needs `make up`)
-	dapr run --app-id api --app-port 8000 --dapr-http-port 3500 --resources-path components/local -- \
-		uv run uvicorn careercrew_api.main:create_app --factory --port 8000
+	dapr run --app-id api --app-port $(API_PORT) --dapr-http-port $(DAPR_HTTP_PORT) \
+		--resources-path components/local -- \
+		uv run uvicorn careercrew_api.main:create_app --factory --port $(API_PORT)
 
 logs: ## Tail logs from the local stack
 	docker compose logs -f --tail 100

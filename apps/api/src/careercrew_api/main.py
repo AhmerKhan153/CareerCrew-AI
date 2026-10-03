@@ -1,5 +1,6 @@
 """The API service: `GET /health` and `POST /runs`. Start it with `make api`."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
@@ -12,6 +13,7 @@ from careercrew_api.settings import load_settings
 from careercrew_contracts import RunAccepted, RunRequest, RunStatus
 from careercrew_ports import JobPublisher, JobPublishError
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -27,12 +29,15 @@ async def health() -> dict[str, str]:
 
 @router.post("/runs", status_code=status.HTTP_202_ACCEPTED)
 async def create_run(
-    run: RunRequest, publisher: Annotated[JobPublisher, Depends(get_publisher)]
+    body: RunRequest, publisher: Annotated[JobPublisher, Depends(get_publisher)]
 ) -> RunAccepted:
     """Queue a tailoring run and return its ID straight away; the Worker does the work later."""
+    # The server always mints the run ID: a caller-supplied one could collide with another run.
+    run = RunRequest(resume_file=body.resume_file, job_posting=body.job_posting)
     try:
         await publisher.publish(run)
     except JobPublishError as exc:
+        logger.exception("Could not queue run %s", run.run_id)
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "The job queue is unavailable; try again."
         ) from exc
