@@ -44,4 +44,5 @@ Add an entry every time something new breaks. Format: **Symptom → Cause → Fi
   Check with `ss -ltnp | grep 11434` and `systemctl is-active ollama`.
 - **Fix:** `sudo systemctl disable --now ollama`, then re-run the `curl` above. Stopping a model
   (`ollama stop <model>`) is not enough; the service keeps the port.
+  If the port is still held, a hand-started server is running: `pkill -f 'ollama serve'`.
 - **Prevention:** keep only the Compose Ollama for this project, or move one of them to another port.
