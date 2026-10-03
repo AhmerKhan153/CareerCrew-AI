@@ -14,3 +14,7 @@ spec:
       value: "runs"
     - name: azureClientId
       value: "{{MANAGED_IDENTITY_CLIENT_ID}}"
+    # The API and the Worker share run state. Without this, Dapr prefixes every key with the
+    # app ID of the writer (`worker||<run_id>`) and the API would never find a run.
+    - name: keyPrefix
+      value: "none"

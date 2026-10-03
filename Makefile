@@ -1,6 +1,6 @@
 # One set of commands for humans, AI assistants and CI.
 .DEFAULT_GOAL := help
-.PHONY: help setup up down models api logs fmt lint typecheck test check
+.PHONY: help setup up down models api worker logs fmt lint typecheck test eval check
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -31,6 +31,14 @@ api: ## Start the API with its Dapr sidecar (http://localhost:8000; needs `make 
 		--resources-path components/local -- \
 		uv run uvicorn careercrew_api.main:create_app --factory --port $(API_PORT)
 
+WORKER_PORT ?= 8001
+WORKER_DAPR_HTTP_PORT ?= 3501
+
+worker: ## Start the Worker with its Dapr sidecar (needs `make up` and `make models`)
+	dapr run --app-id worker --app-port $(WORKER_PORT) --dapr-http-port $(WORKER_DAPR_HTTP_PORT) \
+		--resources-path components/local -- \
+		uv run uvicorn careercrew_worker.main:create_app --factory --port $(WORKER_PORT)
+
 logs: ## Tail logs from the local stack
 	docker compose logs -f --tail 100
 
@@ -47,5 +55,8 @@ typecheck: ## Type-check
 
 test: ## Run tests
 	uv run pytest
+
+eval: ## Run the evals against the live local model (slow; not part of `check`)
+	uv run pytest evals
 
 check: lint typecheck test ## Everything CI runs; must pass before a task is done
