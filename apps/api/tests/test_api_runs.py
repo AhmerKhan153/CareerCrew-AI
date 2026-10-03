@@ -315,3 +315,14 @@ def test_get_run_returns_503_when_the_state_store_is_down(
 def test_passing_only_one_dependency_is_a_mistake() -> None:
     with pytest.raises(ValueError, match="both"):
         create_app(publisher=FakePublisher())
+
+
+def test_publish_failure_with_the_store_down_too_still_returns_503() -> None:
+    class DownAfterQueued(BrokenStore):
+        async def save(self, state: RunState) -> None:
+            if state.status is not RunStatus.QUEUED:
+                raise RunStateError("state store unreachable")
+
+    client = TestClient(create_app(publisher=BrokenPublisher(), run_states=DownAfterQueued()))
+
+    assert client.post("/runs", json=VALID_BODY).status_code == 503

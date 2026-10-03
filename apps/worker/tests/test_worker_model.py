@@ -4,10 +4,9 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from openai import AsyncOpenAI
 
 from careercrew_ports import ChatModelError
-from careercrew_worker.model import MAX_OUTPUT_TOKENS, OpenAIChatModel
+from careercrew_worker.model import MAX_OUTPUT_TOKENS, open_chat_model
 
 FIXTURES = Path(__file__).parent / "fixtures"
 RECORDED = json.loads((FIXTURES / "chat_completion.json").read_text(encoding="utf-8"))
@@ -17,18 +16,13 @@ USER = "<job_posting>\nWe are hiring a Cloud AI Engineer.\n</job_posting>"
 
 def _complete(transport: httpx2.MockTransport) -> str:
     async def run() -> str:
-        async with (
-            httpx2.AsyncClient(transport=transport) as http_client,
-            AsyncOpenAI(
-                base_url="http://model.test/v1",
-                api_key="test",
-                http_client=http_client,
-                max_retries=0,
-            ) as client,
-        ):
-            return await OpenAIChatModel(client, model="qwen3:4b").complete(
-                system=SYSTEM, user=USER
-            )
+        async with open_chat_model(
+            base_url="http://model.test/v1",
+            model="qwen3:4b",
+            timeout_seconds=5.0,
+            transport=transport,
+        ) as model:
+            return await model.complete(system=SYSTEM, user=USER)
 
     return asyncio.run(run())
 

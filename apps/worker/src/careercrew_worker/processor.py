@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 MAX_POSTING_CHARS = 20_000
 
 _FINISHED = frozenset({RunStatus.SUCCEEDED, RunStatus.FAILED})
-_POSTING_TAG = re.compile(r"</?\s*job_posting\s*>", re.IGNORECASE)
+_POSTING_TAG = re.compile(r"<[\s/]*job_posting\s*>", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -38,6 +38,8 @@ async def process_run(
         return
 
     await run_states.save(RunState(run_id=run_id, status=RunStatus.RUNNING))
+    if len(request.job_posting) > MAX_POSTING_CHARS:
+        logger.info("Run %s: posting cut to %d characters for the model", run_id, MAX_POSTING_CHARS)
     try:
         result = await model.complete(
             system=prompt.system, user=_as_user_message(request.job_posting, prompt.reminder)
@@ -54,5 +56,8 @@ def _as_user_message(job_posting: str, reminder: str) -> str:
 
     The reminder comes last: a small model tends to obey whatever it read most recently.
     """
-    posting = _POSTING_TAG.sub("", job_posting)[:MAX_POSTING_CHARS]
+    posting = job_posting[:MAX_POSTING_CHARS]
+    # Removing a tag can join the text around it into a new one, so repeat until none is left.
+    while _POSTING_TAG.search(posting):
+        posting = _POSTING_TAG.sub("", posting)
     return f"<job_posting>\n{posting}\n</job_posting>\n\n{reminder}"

@@ -44,7 +44,9 @@ def test_save_posts_the_state_under_its_run_id() -> None:
     assert len(seen) == 1
     assert seen[0].method == "POST"
     assert seen[0].url.path == "/v1.0/state/statestore"
-    assert json.loads(seen[0].content) == [{"key": RUN_ID, "value": STATE.model_dump(mode="json")}]
+    assert json.loads(seen[0].content) == [
+        {"key": f"run:{RUN_ID}", "value": STATE.model_dump(mode="json")}
+    ]
 
 
 def test_save_error_status_names_the_status_and_dapr_code() -> None:
@@ -71,7 +73,7 @@ def test_get_returns_the_saved_state() -> None:
 
     assert _get(httpx.MockTransport(handler), RUN_ID) == STATE
     assert seen[0].method == "GET"
-    assert seen[0].url.path == f"/v1.0/state/statestore/{RUN_ID}"
+    assert seen[0].url.raw_path == f"/v1.0/state/statestore/run%3A{RUN_ID}".encode()
 
 
 def test_get_returns_none_for_an_unknown_run() -> None:
@@ -87,7 +89,7 @@ def test_get_escapes_the_run_id_in_the_path() -> None:
 
     _get(httpx.MockTransport(handler), "a/../b?c")
 
-    assert seen[0].url.raw_path == b"/v1.0/state/statestore/a%2F..%2Fb%3Fc"
+    assert seen[0].url.raw_path == b"/v1.0/state/statestore/run%3Aa%2F..%2Fb%3Fc"
 
 
 def test_get_error_status_raises_run_state_error() -> None:
@@ -101,10 +103,15 @@ def test_get_with_unreachable_sidecar_raises_run_state_error() -> None:
 
 
 def test_get_with_a_stored_value_of_the_wrong_shape_raises_run_state_error() -> None:
-    transport = httpx.MockTransport(lambda _: httpx.Response(200, json={"unexpected": "shape"}))
+    stored = {"unexpected": "shape", "result": "text that came from a model"}
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=stored))
 
-    with pytest.raises(RunStateError, match="not a valid RunState"):
+    with pytest.raises(RunStateError, match="not a valid RunState") as raised:
         _get(transport, RUN_ID)
+
+    # Nothing chained: pydantic's error text would carry the stored value into the logs.
+    assert raised.value.__cause__ is None
+    assert raised.value.__suppress_context__
 
 
 def test_sidecar_base_url_defaults_to_the_local_dapr_port() -> None:

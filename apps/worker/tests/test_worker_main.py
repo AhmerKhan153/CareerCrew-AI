@@ -2,13 +2,15 @@ import json
 import logging
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from careercrew_contracts import RunRequest, RunState, RunStatus
 from careercrew_dapr import DaprRunStateStore
-from careercrew_ports import RunStateError
+from careercrew_ports import ChatModel, RunStateError, RunStateStore
 from careercrew_worker.main import create_app
 from careercrew_worker.model import OpenAIChatModel
+from careercrew_worker.settings import load_settings
 
 POSTING = "We are hiring a Cloud AI Engineer with Azure and Python experience."
 RUN = RunRequest(resume_file="resumes/me.pdf", job_posting=POSTING)
@@ -42,6 +44,18 @@ class BrokenStore:
         raise RunStateError("sidecar unreachable")
 
 
+class BuggyModel:
+    """Fails in a way no port promises: a bug, not a `ChatModelError`."""
+
+    async def complete(self, *, system: str, user: str) -> str:
+        raise TypeError(f"unexpected reply shape for {user}")
+
+
+def _app(model: ChatModel, run_states: RunStateStore, env: dict[str, str] | None = None) -> FastAPI:
+    """Build the app with fakes and settings that ignore the developer's own environment."""
+    return create_app(model=model, run_states=run_states, settings=load_settings(env or {}))
+
+
 def _cloud_event(data: object) -> bytes:
     """What the Dapr sidecar posts to the app for one message published as JSON."""
     return json.dumps(
@@ -69,14 +83,14 @@ def _deliver(client: TestClient, body: bytes) -> dict[str, str]:
 
 
 def test_health_returns_ok() -> None:
-    client = TestClient(create_app(model=FakeModel(), run_states=FakeStore()))
+    client = TestClient(_app(model=FakeModel(), run_states=FakeStore()))
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
 
 
 def test_subscribes_to_the_runs_topic_on_the_jobs_component() -> None:
-    client = TestClient(create_app(model=FakeModel(), run_states=FakeStore()))
+    client = TestClient(_app(model=FakeModel(), run_states=FakeStore()))
 
     response = client.get("/dapr/subscribe")
 
@@ -84,10 +98,9 @@ def test_subscribes_to_the_runs_topic_on_the_jobs_component() -> None:
     assert response.json() == [{"pubsubname": "jobs", "topic": "runs", "route": "/runs"}]
 
 
-def test_subscription_names_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("DAPR_PUBSUB", "queue")
-    monkeypatch.setenv("JOBS_TOPIC", "topic")
-    client = TestClient(create_app(model=FakeModel(), run_states=FakeStore()))
+def test_subscription_names_come_from_the_environment() -> None:
+    env = {"DAPR_PUBSUB": "queue", "JOBS_TOPIC": "topic"}
+    client = TestClient(_app(model=FakeModel(), run_states=FakeStore(), env=env))
 
     assert client.get("/dapr/subscribe").json() == [
         {"pubsubname": "queue", "topic": "topic", "route": "/runs"}
@@ -96,7 +109,7 @@ def test_subscription_names_come_from_the_environment(monkeypatch: pytest.Monkey
 
 def test_a_delivered_run_is_processed_and_acknowledged() -> None:
     model, store = FakeModel(), FakeStore()
-    client = TestClient(create_app(model=model, run_states=store))
+    client = TestClient(_app(model=model, run_states=store))
 
     reply = _deliver(client, _cloud_event(RUN.model_dump(mode="json")))
 
@@ -133,7 +146,7 @@ def test_a_message_that_is_not_a_run_request_is_dropped(
     body: bytes, caplog: pytest.LogCaptureFixture
 ) -> None:
     model, store = FakeModel(), FakeStore()
-    client = TestClient(create_app(model=model, run_states=store))
+    client = TestClient(_app(model=model, run_states=store))
 
     with caplog.at_level(logging.ERROR, logger="careercrew_worker.main"):
         reply = _deliver(client, body)
@@ -146,7 +159,7 @@ def test_a_message_that_is_not_a_run_request_is_dropped(
 
 
 def test_state_store_failure_asks_dapr_to_retry(caplog: pytest.LogCaptureFixture) -> None:
-    client = TestClient(create_app(model=FakeModel(), run_states=BrokenStore()))
+    client = TestClient(_app(model=FakeModel(), run_states=BrokenStore()))
 
     with caplog.at_level(logging.ERROR, logger="careercrew_worker.main"):
         reply = _deliver(client, _cloud_event(RUN.model_dump(mode="json")))
@@ -154,6 +167,39 @@ def test_state_store_failure_asks_dapr_to_retry(caplog: pytest.LogCaptureFixture
     assert reply == {"status": "RETRY"}
     assert RUN.run_id in caplog.text
     assert POSTING not in caplog.text
+
+
+def test_an_unexpected_error_marks_the_run_failed_and_drops_the_message(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store = FakeStore()
+    client = TestClient(_app(model=BuggyModel(), run_states=store))
+
+    with caplog.at_level(logging.ERROR, logger="careercrew_worker.main"):
+        reply = _deliver(client, _cloud_event(RUN.model_dump(mode="json")))
+
+    assert reply == {"status": "DROP"}
+    assert store.states[RUN.run_id] == RunState(
+        run_id=RUN.run_id, status=RunStatus.FAILED, error="The Worker hit an unexpected error."
+    )
+    assert "TypeError" in caplog.text
+    assert RUN.run_id in caplog.text
+    assert POSTING not in caplog.text
+
+
+def test_an_unexpected_error_with_the_store_down_still_answers_dapr() -> None:
+    class DownAfterFirstRead(BrokenStore):
+        async def get(self, run_id: str) -> RunState | None:
+            return None
+
+        async def save(self, state: RunState) -> None:
+            if state.status is RunStatus.RUNNING:
+                return
+            raise RunStateError("sidecar unreachable")
+
+    client = TestClient(_app(model=BuggyModel(), run_states=DownAfterFirstRead()))
+
+    assert _deliver(client, _cloud_event(RUN.model_dump(mode="json"))) == {"status": "DROP"}
 
 
 def test_default_app_wires_the_adapters_from_the_environment(

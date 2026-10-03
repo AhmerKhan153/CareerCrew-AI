@@ -6,14 +6,13 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import APIRouter, FastAPI, Request
-from openai import AsyncOpenAI
 from pydantic import BaseModel, ValidationError
 
 from careercrew_agents import load_prompt
-from careercrew_contracts import RunRequest
+from careercrew_contracts import RunRequest, RunState, RunStatus
 from careercrew_dapr import DaprRunStateStore
 from careercrew_ports import ChatModel, RunStateError, RunStateStore
-from careercrew_worker.model import OpenAIChatModel
+from careercrew_worker.model import open_chat_model
 from careercrew_worker.processor import SummaryPrompt, process_run
 from careercrew_worker.settings import Settings, load_settings
 
@@ -26,9 +25,6 @@ RUNS_ROUTE = "/runs"
 SUCCESS = {"status": "SUCCESS"}
 RETRY = {"status": "RETRY"}
 DROP = {"status": "DROP"}
-
-# Ollama ignores the key and the SDK insists on one. Azure auth is Phase 3 (managed identity).
-_NO_API_KEY = "unused"
 
 
 class _Delivery(BaseModel):
@@ -64,7 +60,24 @@ async def handle_run(request: Request) -> dict[str, str]:
     except RunStateError:
         logger.exception("Could not save run %s; asking Dapr to retry", delivery.data.run_id)
         return RETRY
+    except Exception as exc:
+        # A bug, not an outage: retrying would fail the same way. Only the type is logged,
+        # because the message of an unknown error may quote the posting.
+        logger.error("Run %s hit an unexpected %s", delivery.data.run_id, type(exc).__name__)
+        await _mark_failed(delivery.data.run_id, state.run_states)
+        return DROP
     return SUCCESS
+
+
+async def _mark_failed(run_id: str, run_states: RunStateStore) -> None:
+    """Best effort: do not leave a run that will never finish looking `running`."""
+    failed = RunState(
+        run_id=run_id, status=RunStatus.FAILED, error="The Worker hit an unexpected error."
+    )
+    try:
+        await run_states.save(failed)
+    except RunStateError:
+        logger.exception("Could not mark run %s as failed", run_id)
 
 
 @asynccontextmanager
@@ -72,20 +85,26 @@ async def _adapters_lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = app.state.settings
     async with (
         httpx.AsyncClient(base_url=settings.dapr_base_url, timeout=10.0) as dapr,
-        AsyncOpenAI(
+        open_chat_model(
             base_url=settings.model_base_url,
-            api_key=_NO_API_KEY,
-            timeout=settings.model_timeout_seconds,
-            max_retries=0,
-        ) as openai_client,
+            model=settings.model,
+            timeout_seconds=settings.model_timeout_seconds,
+        ) as model,
     ):
         app.state.run_states = DaprRunStateStore(dapr, settings.statestore)
-        app.state.model = OpenAIChatModel(openai_client, settings.model)
+        app.state.model = model
         yield
 
 
-def create_app(model: ChatModel | None = None, run_states: RunStateStore | None = None) -> FastAPI:
-    """Build the app. Pass both fakes in tests; otherwise the real adapters are used."""
+def create_app(
+    model: ChatModel | None = None,
+    run_states: RunStateStore | None = None,
+    settings: Settings | None = None,
+) -> FastAPI:
+    """Build the app. Pass both fakes in tests; otherwise the real adapters are used.
+
+    `settings` default to the process environment.
+    """
     if model is None and run_states is None:
         app = FastAPI(title="CareerCrew Worker", lifespan=_adapters_lifespan)
     elif model is None or run_states is None:
@@ -94,7 +113,7 @@ def create_app(model: ChatModel | None = None, run_states: RunStateStore | None 
         app = FastAPI(title="CareerCrew Worker")
         app.state.model = model
         app.state.run_states = run_states
-    app.state.settings = load_settings()
+    app.state.settings = settings or load_settings()
     app.state.prompt = SummaryPrompt(
         system=load_prompt("placeholder_summary", version=1),
         reminder=load_prompt("placeholder_summary_reminder", version=1),
