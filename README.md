@@ -53,7 +53,26 @@ curl -X POST http://localhost:8000/runs -H 'content-type: application/json' \
 component (RabbitMQ locally). Invalid input returns 422. `GET /health` returns `{"status":"ok"}`.
 Limits on untrusted input: request body up to 5 MB (413 above that); `resume_file` is a relative path of up to
 255 characters with no `..`; the run ID is always created by the server.
-Until the Worker subscribes (story P1-04) RabbitMQ has no queue for the topic, so a queued run is not kept.
+
+### Run the Worker
+
+```bash
+make worker     # Worker on http://localhost:8001 with its own Dapr sidecar (needs `make up` and `make models`)
+
+curl http://localhost:8000/runs/<run_id>
+# 200 {"schema_version":"1","run_id":"...","status":"succeeded","result":"Cloud AI Engineer ...","error":null}
+```
+
+The Worker's sidecar subscribes to the `runs` topic and delivers each run to the Worker over HTTP. The Worker
+makes one model call (a one-sentence summary of the posting, a placeholder until the Phase 2 agents) and saves
+`queued` → `running` → `succeeded` or `failed` in the Dapr `statestore` (Redis locally). `GET /runs/{run_id}`
+on the API reads that state; an unknown run returns 404.
+
+- The model is chosen by `MODEL_BASE_URL` and `MODEL_READER`; any OpenAI-compatible server works.
+- `qwen3:4b` on a CPU needs one to four minutes per run; `MODEL_TIMEOUT_SECONDS` (300) limits one call.
+- Start the Worker once before posting the first run: RabbitMQ creates the queue when the Worker first
+  subscribes, and drops anything published before that. Afterwards the queue keeps runs while the Worker is down.
+- `make eval` runs the prompt evals against the live model (slow; not part of `make check`).
 
 ## Layout
 
@@ -64,8 +83,10 @@ docs/blueprint/         the locked plan          docs/adr/      decisions
 docs/context/           current state, glossary  docs/runbooks/ troubleshooting
 packages/contracts/     typed messages shared by every service
 packages/ports/         interfaces the apps depend on; adapters implement them
+packages/dapr/          Dapr adapters shared by the services (sidecar HTTP API)
+packages/agents/        prompts as versioned files; the agents themselves from Phase 2
 apps/                   api, worker, coach, mcp, web  (built in Phases 1-2)
 components/             Dapr components: local/ and azure/
 infra/                  Bicep modules (Phase 3)
-evals/                  AI quality tests (Phase 2+)
+evals/                  AI quality tests against the live model (`make eval`)
 ```
