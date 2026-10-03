@@ -1,0 +1,16 @@
+[project]
+name = "careercrew-ports"
+version = "0.1.0"
+description = "Interfaces (ports) that CareerCrew app code depends on; adapters implement them."
+requires-python = ">=3.12"
+dependencies = ["careercrew-contracts"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/careercrew_ports"]
+
+[tool.uv.sources]
+careercrew-contracts = { workspace = true }
