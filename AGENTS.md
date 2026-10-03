@@ -8,10 +8,12 @@ Humans follow it too. If a rule here conflicts with a request, stop and ask.
 Load context in this order, and only as much as the task needs:
 
 1. `docs/context/project-state.md` — where the project is right now (phase, done, next, known issues).
-2. `docs/blueprint/` — the locked plan. `00-overview.md` first, then the section the task touches.
-3. `docs/adr/` — decisions already made. Never silently reverse one; propose a new ADR instead.
-4. `docs/runbooks/` — known problems and how they were fixed (read before troubleshooting).
-5. The code and its tests — the final truth.
+2. `docs/backlog.md` — the ordered stories with acceptance criteria. **This decides what to work on next.**
+   Keep its statuses and checkboxes up to date.
+3. `docs/blueprint/` — the locked plan. `00-overview.md` first, then the section the task touches.
+4. `docs/adr/` — decisions already made. Never silently reverse one; propose a new ADR instead.
+5. `docs/runbooks/` — known problems and how they were fixed (read before troubleshooting).
+6. The code and its tests — the final truth.
 
 ## 2. What this project is
 
@@ -59,7 +61,9 @@ Prefer clarity and good practice over features. When unsure, choose the simpler 
 
 ## 7. How to work
 
-- One issue at a time, on its own branch: `feat/<issue>-short-name`, `fix/...`, `chore/...`, `docs/...`.
+- One backlog story at a time (`docs/backlog.md`, top to bottom), on its own branch:
+  `feat/<story-id>-short-name`, `fix/...`, `chore/...`, `docs/...`.
+- A story is done only when every acceptance criterion is ticked and `make check` passes.
 - **Plan before code** for anything bigger than a one-file change: list files, contracts, tests, risks; wait for approval.
 - Small commits with **Conventional Commits** (`feat:`, `fix:`, `test:`, `docs:`, `chore:`, `refactor:`).
 - Don't add dependencies without saying why; prefer the standard library and what's already in use.

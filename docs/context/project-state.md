@@ -12,20 +12,23 @@
 - Repo scaffold: AI rules (`AGENTS.md`, `CLAUDE.md`), Claude Code settings, Compose stack,
   Dapr components (local + Azure templates), contracts package, CI, issue/PR templates, ADRs 0001–0006.
 
-## Next (Phase 1 tasks, from `docs/blueprint/03-build-plan.md`)
+- **P1-01 Project tooling works** (3 Oct): `make setup` and `make check` pass (6 tests); first commit on `main`.
+- **P1-02 Local stack runs** (3 Oct): documentdb, rabbitmq, azurite, aspire, ollama and Dapr's Redis up; models
+  `qwen3:4b`, `phi4-mini`, `nomic-embed-text` pulled; Azurite key in `secrets/local.json` (confirmed by the developer).
 
-1. One-time WSL setup (uv, make, Dapr CLI); `make setup` and `make check` pass.
-2. Local stack up: `make up` (Compose + `dapr init`); all services healthy.
-3. API service: FastAPI `POST /runs`, `GET /health`, publishes to Dapr `jobs`.
-4. Worker service: subscribes to `jobs`, calls Ollama once, saves result via Dapr `statestore`.
-5. OpenTelemetry in API and Worker; one trace spans API → Worker → model in the Aspire Dashboard.
+## Next (stories in `docs/backlog.md`; run `/next`)
+
+1. P1-03 API service accepts a run — in progress (plan awaiting approval).
+2. P1-04 Worker processes a run.
+3. P1-05 One trace across the system.
 
 ## Open questions
 
-- Confirm the DocumentDB local image name and port in the DocumentDB README (`compose.yaml` has a placeholder).
-- Set your GitHub username in `.github/CODEOWNERS`.
+- Set your GitHub username in `.github/CODEOWNERS` (story P1-06).
 
 ## Known issues
 
 - Repo lives on the Windows drive (`/mnt/c/...`), see ADR-0005: Docker bind mounts and file watching are slower.
   If hot reload lags, enable polling (`WATCHFILES_FORCE_POLLING=true`).
+- A native Ollama service in WSL (`systemctl` unit `ollama`, 127.0.0.1:11434) shadows the Compose Ollama on
+  `localhost:11434`. Must be disabled before P1-04; see the runbook.

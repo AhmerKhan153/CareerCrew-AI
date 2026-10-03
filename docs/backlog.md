@@ -1,0 +1,158 @@
+# Backlog
+
+The ordered list of stories. **This is the plan Claude works from**: `/next` picks the first story that isn't done.
+You don't need to remember or phrase anything.
+
+- **Status values:** `todo`, `in-progress`, `done`.
+- **Rules:** work top to bottom; one story `in-progress` at a time; a story is `done` only when every acceptance
+  criterion is checked and `make check` passes.
+- **Source:** stories are cut from `docs/blueprint/03-build-plan.md`. Later phases are refined into stories with
+  `/refine-phase <n>` when the previous phase is finished.
+
+---
+
+## Phase 1 — Local foundation (3–8 Oct)
+
+**Phase goal:** `POST /runs` reaches the Worker over Dapr, which calls a local model and saves a result, with the
+whole trace visible.
+
+### P1-01 · Project tooling works
+- **Status:** done
+- **Story:** As the developer, I can run one command to check the whole project, so I trust every later change.
+- **Acceptance criteria:**
+  - [x] `make setup` completes; `.env` and `secrets/local.json` exist
+  - [x] `make check` passes (lint, types, 6 tests)
+  - [x] First commit exists on `main`
+- **Refs:** README quick start; ADR-0006
+
+### P1-02 · Local stack runs
+- **Status:** done
+- **Story:** As the developer, I have free local stand-ins for every Azure service, so I can build without the cloud.
+- **Acceptance criteria:**
+  - [x] `make up` starts documentdb, rabbitmq, azurite, aspire, ollama, and Dapr's Redis
+  - [x] `make models` has pulled `qwen3:4b`, `phi4-mini`, `nomic-embed-text`
+  - [x] Aspire Dashboard opens at http://localhost:18888; RabbitMQ admin at http://localhost:15672
+  - [x] `secrets/local.json` contains the Azurite development key
+- **Refs:** `compose.yaml`; `components/local/`; blueprint `02-tech-ladder.md` (cards 10–11)
+
+### P1-03 · API service accepts a run
+- **Status:** in-progress
+- **Story:** As a user, I can submit a resume and job posting and get a run ID back immediately.
+- **Acceptance criteria:**
+  - [ ] `apps/api`: FastAPI app with `GET /health` and `POST /runs`
+  - [ ] `POST /runs` validates the body as `RunRequest` and publishes it to the Dapr `jobs` component
+  - [ ] Invalid input returns HTTP 422; tests cover valid and invalid requests (Dapr mocked)
+  - [ ] Runs locally with `dapr run`; the message is visible in RabbitMQ
+  - [ ] `make api` (or similar) starts it; documented in README
+- **Refs:** AGENTS.md §3; blueprint `01-how-it-works.md` (step 0)
+
+### P1-04 · Worker processes a run
+- **Status:** todo
+- **Story:** As the system, I pick up queued runs, call a model, and save the result, so runs complete in the background.
+- **Acceptance criteria:**
+  - [ ] `apps/worker` subscribes to `jobs` through Dapr
+  - [ ] A `ChatModel` port with an OpenAI-compatible adapter (Ollama locally), chosen by environment variables
+  - [ ] The Worker makes one model call and saves `{run_id, status, result}` in the Dapr `statestore`
+  - [ ] `GET /runs/{run_id}` on the API returns the saved state
+  - [ ] Unit tests use recorded model responses (no live model calls)
+- **Refs:** blueprint `02-tech-ladder.md` (cards 5, 11)
+
+### P1-05 · One trace across the system
+- **Status:** todo
+- **Story:** As the developer, I can see one request end to end, so I can debug anything.
+- **Acceptance criteria:**
+  - [ ] A shared `packages/telemetry` sets up OpenTelemetry for any service
+  - [ ] Trace context flows API → Dapr → Worker → model call; every span carries `run_id`
+  - [ ] One trace in the Aspire Dashboard shows the whole path for a single run
+  - [ ] Runbook updated with "how to find a run's trace"
+- **Refs:** blueprint `02-tech-ladder.md` (card 16)
+
+### P1-06 · Repo on GitHub with CI
+- **Status:** todo
+- **Story:** As the developer, every change is checked automatically, so bad code can't reach `main`.
+- **Acceptance criteria:**
+  - [ ] Repo pushed to GitHub (public); CI workflow is green
+  - [ ] Branch protection on `main`: pull request + passing checks required
+  - [ ] `.github/CODEOWNERS` has the real username
+- **Refs:** `.github/workflows/ci.yml`
+
+---
+
+## Phase 2 — Agents, locally (9–15 Oct)
+
+**Phase goal:** all four features work locally on free models, with the live view.
+
+### P2-01 · Agent Framework workflow with checkpoints
+- **Status:** todo
+- **Story:** As the system, I run a tailoring request as a resumable workflow.
+- **Acceptance criteria:**
+  - [ ] Workflow skeleton: Reader → Profile → Match → Tailor ⇄ Critic → Approve (steps can be stubs)
+  - [ ] Checkpoints saved to the Dapr `statestore`
+  - [ ] Killing the Worker mid-run and restarting resumes from the last checkpoint (test)
+
+### P2-02 · Reader agent and safety check
+- **Status:** todo
+- **Story:** As the system, I extract job requirements from untrusted text without risk.
+- **Acceptance criteria:**
+  - [ ] `SafetyCheck` port with a local adapter (Llama Guard on Ollama)
+  - [ ] Reader agent has **no tools** and returns only `JobRequirements`
+  - [ ] Eval: a posting with hidden instructions is flagged and output is still valid
+
+### P2-03 · Profile step with vectors in DocumentDB
+- **Status:** todo
+- **Story:** As the system, I turn a resume into a searchable profile.
+- **Acceptance criteria:**
+  - [ ] `DocumentReader` port with a Docling adapter
+  - [ ] Profile and per-line embeddings stored with `pymongo`
+  - [ ] A vector query returns the right line for a sample requirement (test)
+
+### P2-04 · MCP server with resume tools
+- **Status:** todo
+- **Story:** As an agent, I look up resume evidence through standard tools.
+- **Acceptance criteria:**
+  - [ ] MCP server exposing `search_resume` and `get_resume_line`
+  - [ ] Works from MCP Inspector and from the workflow's Match step
+
+### P2-05 · Tailor and Critic loop
+- **Status:** todo
+- **Story:** As a user, I get a tailored resume with no invented claims.
+- **Acceptance criteria:**
+  - [ ] Tailor returns `TailoredResume` + `ChangeLog`; prompts live in files
+  - [ ] Critic (different model family) gives a verdict per changed line using `get_resume_line`
+  - [ ] Loop stops at approval or 3 rounds
+  - [ ] Eval: a planted fake claim is rejected
+
+### P2-06 · Interview Coach over A2A
+- **Status:** todo
+- **Story:** As a user, I get interview questions based on my gaps.
+- **Acceptance criteria:**
+  - [ ] `apps/coach` is a separate service with an A2A Agent Card
+  - [ ] The Worker sends gaps over A2A and receives typed questions
+
+### P2-07 · Mission Control with AG-UI
+- **Status:** todo
+- **Story:** As a user, I watch every step of my run live.
+- **Acceptance criteria:**
+  - [ ] Every workflow step emits AG-UI events; the API streams them over SSE
+  - [ ] React + Vite app shows a live timeline and run graph, with a trace link per step
+
+### P2-08 · Human approval and DOCX
+- **Status:** todo
+- **Story:** As a user, I approve or reject each change before the file is made.
+- **Acceptance criteria:**
+  - [ ] Workflow pauses after the Critic and resumes on my decision
+  - [ ] Approved result saved as DOCX through the Dapr `files` binding
+  - [ ] Rejecting a line removes it from the DOCX (test)
+
+---
+
+## Phases 3–5
+
+Not yet broken into stories. When Phase 2 is done, run `/refine-phase 3`; Claude will propose stories from the
+build plan for you to approve.
+
+| Phase | Goal |
+| --- | --- |
+| 3 · Azure + AI-200 (16–22 Oct) | The same app on Azure by changing configuration; exam on 22 Oct |
+| 4 · DevOps and quality (23 Oct–5 Nov) | Evals, security gates, safe releases, dashboards |
+| 5 · Kubernetes + stretch (6–19 Nov) | Same images on AKS with GitOps; optional fine-tune; showcase |

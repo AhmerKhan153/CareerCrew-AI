@@ -5,7 +5,9 @@
 
 ## Claude Code specifics
 
-- Slash commands live in `.claude/commands/`: `/plan-issue`, `/implement`, `/troubleshoot`, `/new-adr`, `/update-state`.
+- The plan is `docs/backlog.md`. When asked "what's next?", or given `/next`, pick the first story that isn't done.
+- Slash commands live in `.claude/commands/`: `/next`, `/story`, `/refine-phase`, `/plan-issue`, `/implement`,
+  `/troubleshoot`, `/new-adr`, `/update-state`.
 - Use the `reviewer` subagent (`.claude/agents/reviewer.md`) before opening a pull request.
 - Use the `microsoft-learn` MCP server (`.mcp.json`) for current Azure, Bicep and Dapr-on-Azure documentation
   instead of relying on memory.

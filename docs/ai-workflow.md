@@ -17,6 +17,7 @@ clear rules, the right context, small tasks, and review before anything merges. 
 | --- | --- | --- | --- |
 | Rules | `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md` | "How do we work here?" | Rarely |
 | Scope | `docs/blueprint/` | "What are we building and why?" | Locked; changes via ADR |
+| Backlog | `docs/backlog.md` | "What do I do next, and when is it done?" | Every story |
 | Decisions | `docs/adr/` | "Why is it like this?" | Each new decision |
 | Current state | `docs/context/project-state.md` | "Where are we now?" | After every task |
 | Experience | `docs/runbooks/` | "Has this broken before?" | After every new failure |
@@ -41,10 +42,10 @@ flowchart LR
   M --> S["/update-state"]
 ```
 
-1. **Pick one task**: the next unchecked item in `docs/blueprint/03-build-plan.md` (or a GitHub issue, if you use them).
-   Never "build Phase 2" in one prompt.
-2. **`/plan-issue 12`** — the AI reads the context layers and proposes files, contracts, tests and risks. You approve.
-3. **`/implement 12`** — it works on a branch, commits in small steps, and runs `make check`.
+1. **Type `/next`.** Claude reads `docs/backlog.md`, picks the first story that isn't done, and explains it.
+   You never have to remember or phrase the task. (`/story P1-04` picks a specific one.)
+2. **Review the plan** it proposes: files, contracts, tests and risks. Ask questions; then approve.
+3. **It implements** on a branch, commits in small steps, runs `make check`, and ticks the acceptance criteria.
 4. **Review** — ask the `reviewer` subagent, then read the diff yourself. You are accountable for what merges.
 5. **Pull request** — the template asks how AI was used and what you verified; CI must pass.
 6. **`/update-state`** — the AI updates `project-state.md`, so the next session starts with full context.

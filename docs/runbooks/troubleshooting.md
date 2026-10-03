@@ -28,3 +28,20 @@ Add an entry every time something new breaks. Format: **Symptom → Cause → Fi
 - **Cause:** Windows line endings (CRLF).
 - **Fix:** `git add --renormalize .` (the repo's `.gitattributes` enforces LF).
 - **Prevention:** keep `.gitattributes`; set `git config --global core.autocrlf input` in WSL.
+
+### `docker` not found in WSL
+
+- **Symptom:** `The command 'docker' could not be found in this WSL 2 distro.` `make up` and `docker compose ps` fail.
+- **Cause:** Docker Desktop is not running, or WSL integration is off for this distro.
+- **Fix:** start Docker Desktop; Settings → Resources → WSL Integration → enable the distro → Apply & Restart.
+- **Prevention:** start Docker Desktop before `make up`; check with `docker version`.
+
+### `localhost:11434` answers with the wrong Ollama
+
+- **Symptom:** `curl http://localhost:11434/api/tags` lists other models (e.g. `gemma2:9b`) and not `qwen3:4b`,
+  `phi4-mini`, `nomic-embed-text`; model calls fail with "model not found".
+- **Cause:** a native Ollama service in WSL listens on `127.0.0.1:11434` and shadows the Compose container's port.
+  Check with `ss -ltnp | grep 11434` and `systemctl is-active ollama`.
+- **Fix:** `sudo systemctl disable --now ollama`, then re-run the `curl` above. Stopping a model
+  (`ollama stop <model>`) is not enough; the service keeps the port.
+- **Prevention:** keep only the Compose Ollama for this project, or move one of them to another port.

@@ -12,6 +12,7 @@ Cloud-agnostic by design: the same containers run free on a laptop and on Azure.
 | --- | --- |
 | Understand the project | [docs/blueprint/00-overview.md](docs/blueprint/00-overview.md) |
 | See the architecture and workflow | [docs/blueprint/01-how-it-works.md](docs/blueprint/01-how-it-works.md) |
+| See what's next | [docs/backlog.md](docs/backlog.md) (in Claude Code: `/next`) |
 | Know the rules (humans and AI) | [AGENTS.md](AGENTS.md) |
 | Work with an AI assistant | [docs/ai-workflow.md](docs/ai-workflow.md) |
 | Know why something is the way it is | [docs/adr/](docs/adr/) |
