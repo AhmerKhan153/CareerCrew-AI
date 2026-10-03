@@ -13,6 +13,6 @@ spec:
     - name: redisPassword
       value: ""
     # The API and the Worker share run state. Without this, Dapr prefixes every key with the
-    # app ID of the writer (`worker||<run_id>`) and the API would never find a run.
+    # app ID of the writer (`worker||run:<id>`) and the API would never find a run.
     - name: keyPrefix
       value: "none"

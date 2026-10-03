@@ -1,0 +1,19 @@
+# Dapr resiliency policy: how a failed delivery from the "jobs" pub/sub is retried.
+# The sidecar calls the Worker again with growing pauses before it gives the message back to the
+# broker, so a state store outage is retried patiently and not in a tight loop.
+apiVersion: dapr.io/v1alpha1
+kind: Resiliency
+metadata:
+  name: careercrew
+spec:
+  policies:
+    retries:
+      redeliver:
+        policy: exponential
+        maxInterval: 30s
+        maxRetries: 5
+  targets:
+    components:
+      jobs:
+        inbound:
+          retry: redeliver

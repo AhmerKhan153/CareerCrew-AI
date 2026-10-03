@@ -13,3 +13,15 @@ spec:
       value: "true"
     - name: deliveryMode
       value: "2"
+    # Keep the queue (and the runs waiting in it) while the Worker is stopped. The default
+    # deletes the queue as soon as its last consumer disconnects.
+    - name: deletedWhenUnused
+      value: "false"
+    # When the Worker answers RETRY (it could not save the run's state), put the message back
+    # in the queue. The default is to throw it away.
+    - name: requeueInFailure
+      value: "true"
+    # One run at a time: the local model serves one call at a time, so runs delivered together
+    # would only wait behind each other until they time out.
+    - name: prefetchCount
+      value: "1"
