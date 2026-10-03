@@ -66,6 +66,7 @@ Prefer clarity and good practice over features. When unsure, choose the simpler 
 - A story is done only when every acceptance criterion is ticked and `make check` passes.
 - **Plan before code** for anything bigger than a one-file change: list files, contracts, tests, risks; wait for approval.
 - Small commits with **Conventional Commits** (`feat:`, `fix:`, `test:`, `docs:`, `chore:`, `refactor:`).
+- Commit messages and pull requests carry **no AI attribution**: no `Co-Authored-By` trailer, no "Generated with" line.
 - Don't add dependencies without saying why; prefer the standard library and what's already in use.
 - When you finish: run `make check`, update `docs/context/project-state.md`, and summarise what changed and what's left.
 - If you discover a decision worth remembering, propose an ADR (`/new-adr`).
