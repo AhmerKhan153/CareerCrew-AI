@@ -47,14 +47,14 @@ whole trace visible.
 - **Refs:** AGENTS.md §3; blueprint `01-how-it-works.md` (step 0)
 
 ### P1-04 · Worker processes a run
-- **Status:** in-progress
+- **Status:** done
 - **Story:** As the system, I pick up queued runs, call a model, and save the result, so runs complete in the background.
 - **Acceptance criteria:**
-  - [ ] `apps/worker` subscribes to `jobs` through Dapr
-  - [ ] A `ChatModel` port with an OpenAI-compatible adapter (Ollama locally), chosen by environment variables
-  - [ ] The Worker makes one model call and saves `{run_id, status, result}` in the Dapr `statestore`
-  - [ ] `GET /runs/{run_id}` on the API returns the saved state
-  - [ ] Unit tests use recorded model responses (no live model calls)
+  - [x] `apps/worker` subscribes to `jobs` through Dapr
+  - [x] A `ChatModel` port with an OpenAI-compatible adapter (Ollama locally), chosen by environment variables
+  - [x] The Worker makes one model call and saves `{run_id, status, result}` in the Dapr `statestore`
+  - [x] `GET /runs/{run_id}` on the API returns the saved state
+  - [x] Unit tests use recorded model responses (no live model calls)
 - **Refs:** blueprint `02-tech-ladder.md` (cards 5, 11)
 
 ### P1-05 · One trace across the system

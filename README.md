@@ -72,6 +72,8 @@ on the API reads that state; an unknown run returns 404.
 - `qwen3:4b` on a CPU needs one to four minutes per run; `MODEL_TIMEOUT_SECONDS` (300) limits one call.
 - Start the Worker once before posting the first run: RabbitMQ creates the queue when the Worker first
   subscribes, and drops anything published before that. Afterwards the queue keeps runs while the Worker is down.
+- Runs are processed one at a time (`prefetchCount` in `components/local/jobs.yaml`). If the Worker cannot save
+  a run's state it answers `RETRY` and Dapr delivers the run again (`components/local/resiliency.yaml`).
 - `make eval` runs the prompt evals against the live model (slow; not part of `make check`).
 
 ## Layout
