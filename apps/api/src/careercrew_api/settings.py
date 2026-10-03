@@ -4,12 +4,15 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from careercrew_dapr import sidecar_base_url
+
 
 @dataclass(frozen=True)
 class Settings:
     dapr_base_url: str
     pubsub: str
     jobs_topic: str
+    statestore: str
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
@@ -19,13 +22,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     """
     source = os.environ if env is None else env
     return Settings(
-        dapr_base_url=f"http://127.0.0.1:{_port(source.get('DAPR_HTTP_PORT', '3500'))}",
+        dapr_base_url=sidecar_base_url(source),
         pubsub=source.get("DAPR_PUBSUB", "jobs"),
         jobs_topic=source.get("JOBS_TOPIC", "runs"),
+        statestore=source.get("DAPR_STATESTORE", "statestore"),
     )
-
-
-def _port(value: str) -> int:
-    if not value.isdecimal() or not 0 < int(value) < 65536:
-        raise ValueError(f"DAPR_HTTP_PORT must be a port number, got {value!r}")
-    return int(value)

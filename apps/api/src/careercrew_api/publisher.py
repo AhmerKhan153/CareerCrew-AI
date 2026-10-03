@@ -3,6 +3,7 @@
 import httpx
 
 from careercrew_contracts import RunRequest
+from careercrew_dapr import dapr_error_code
 from careercrew_ports import JobPublishError
 
 
@@ -27,15 +28,5 @@ class DaprJobPublisher:
         if response.is_error:
             raise JobPublishError(
                 f"Dapr refused run {request.run_id}: "
-                f"HTTP {response.status_code} {_dapr_error_code(response)}"
+                f"HTTP {response.status_code} {dapr_error_code(response)}"
             )
-
-
-def _dapr_error_code(response: httpx.Response) -> str:
-    """Dapr's own error code (e.g. `ERR_PUBSUB_NOT_FOUND`), never the request body."""
-    try:
-        body = response.json()
-    except ValueError:
-        return "(no error code)"
-    code = body.get("errorCode") if isinstance(body, dict) else None
-    return code if isinstance(code, str) else "(no error code)"
