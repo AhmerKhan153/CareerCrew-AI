@@ -47,7 +47,7 @@ whole trace visible.
 - **Refs:** AGENTS.md §3; blueprint `01-how-it-works.md` (step 0)
 
 ### P1-04 · Worker processes a run
-- **Status:** todo
+- **Status:** in-progress
 - **Story:** As the system, I pick up queued runs, call a model, and save the result, so runs complete in the background.
 - **Acceptance criteria:**
   - [ ] `apps/worker` subscribes to `jobs` through Dapr

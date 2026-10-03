@@ -42,6 +42,16 @@ class RunAccepted(_Contract):
     status: RunStatus
 
 
+class RunState(_Contract):
+    """What the Worker saves in the `statestore` and `GET /runs/{run_id}` returns."""
+
+    schema_version: Literal["1"] = "1"
+    run_id: str
+    status: RunStatus
+    result: str | None = Field(default=None, description="Model output; untrusted text.")
+    error: str | None = Field(default=None, description="Short reason when the run failed.")
+
+
 class Importance(StrEnum):
     MUST = "must"
     NICE = "nice"

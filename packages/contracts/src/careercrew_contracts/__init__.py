@@ -6,6 +6,7 @@ from careercrew_contracts.models import (
     JobRequirements,
     RunAccepted,
     RunRequest,
+    RunState,
     RunStatus,
 )
 
@@ -15,5 +16,6 @@ __all__ = [
     "JobRequirements",
     "RunAccepted",
     "RunRequest",
+    "RunState",
     "RunStatus",
 ]

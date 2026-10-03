@@ -7,6 +7,7 @@ from careercrew_contracts import (
     JobRequirements,
     RunAccepted,
     RunRequest,
+    RunState,
     RunStatus,
 )
 
@@ -56,3 +57,24 @@ def test_run_accepted_carries_id_status_and_version() -> None:
         "run_id": "abc",
         "status": "queued",
     }
+
+
+def test_run_state_defaults_to_no_result_and_no_error() -> None:
+    state = RunState(run_id="abc", status=RunStatus.RUNNING)
+    assert state.model_dump(mode="json") == {
+        "schema_version": "1",
+        "run_id": "abc",
+        "status": "running",
+        "result": None,
+        "error": None,
+    }
+
+
+def test_run_state_round_trips_json() -> None:
+    original = RunState(run_id="abc", status=RunStatus.SUCCEEDED, result="A summary.")
+    assert RunState.model_validate_json(original.model_dump_json()) == original
+
+
+def test_run_state_rejects_unknown_fields() -> None:
+    with pytest.raises(ValidationError):
+        RunState(run_id="abc", status=RunStatus.FAILED, surprise="x")  # type: ignore[call-arg]
