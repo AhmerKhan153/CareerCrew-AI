@@ -8,7 +8,9 @@ from typing import Annotated
 import httpx
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, status
 
+from careercrew_api.limits import BodySizeLimit
 from careercrew_api.publisher import DaprJobPublisher
+from careercrew_api.schemas import MAX_BODY_BYTES, RunSubmission
 from careercrew_api.settings import load_settings
 from careercrew_contracts import RunAccepted, RunRequest, RunStatus
 from careercrew_ports import JobPublisher, JobPublishError
@@ -29,10 +31,9 @@ async def health() -> dict[str, str]:
 
 @router.post("/runs", status_code=status.HTTP_202_ACCEPTED)
 async def create_run(
-    body: RunRequest, publisher: Annotated[JobPublisher, Depends(get_publisher)]
+    body: RunSubmission, publisher: Annotated[JobPublisher, Depends(get_publisher)]
 ) -> RunAccepted:
     """Queue a tailoring run and return its ID straight away; the Worker does the work later."""
-    # The server always mints the run ID: a caller-supplied one could collide with another run.
     run = RunRequest(resume_file=body.resume_file, job_posting=body.job_posting)
     try:
         await publisher.publish(run)
@@ -59,5 +60,6 @@ def create_app(publisher: JobPublisher | None = None) -> FastAPI:
     else:
         app = FastAPI(title="CareerCrew API")
         app.state.publisher = publisher
+    app.add_middleware(BodySizeLimit, max_bytes=MAX_BODY_BYTES)
     app.include_router(router)
     return app

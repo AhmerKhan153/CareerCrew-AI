@@ -51,6 +51,8 @@ curl -X POST http://localhost:8000/runs -H 'content-type: application/json' \
 
 `POST /runs` validates the body as a `RunRequest` and publishes it to the `runs` topic on the Dapr `jobs`
 component (RabbitMQ locally). Invalid input returns 422. `GET /health` returns `{"status":"ok"}`.
+Limits on untrusted input: request body up to 5 MB (413 above that); `resume_file` is a relative path of up to
+255 characters with no `..`; the run ID is always created by the server.
 Until the Worker subscribes (story P1-04) RabbitMQ has no queue for the topic, so a queued run is not kept.
 
 ## Layout
