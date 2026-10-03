@@ -4,10 +4,18 @@ version = "0.1.0"
 description = "A learning lab for Azure, open-source tooling, AI agents and DevOps."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["careercrew-api", "careercrew-contracts", "careercrew-ports"]
+dependencies = [
+  "careercrew-agents",
+  "careercrew-api",
+  "careercrew-contracts",
+  "careercrew-dapr",
+  "careercrew-ports",
+  "careercrew-worker",
+]
 
 [dependency-groups]
 dev = [
+  "httpx2>=2.13",   # test transport for the OpenAI SDK, which is built on httpx2
   "pytest>=8.3",
   "ruff>=0.6",
   "mypy>=1.11",
@@ -21,9 +29,12 @@ package = false
 members = ["packages/*", "apps/*"]
 
 [tool.uv.sources]
+careercrew-agents = { workspace = true }
 careercrew-api = { workspace = true }
 careercrew-contracts = { workspace = true }
+careercrew-dapr = { workspace = true }
 careercrew-ports = { workspace = true }
+careercrew-worker = { workspace = true }
 
 [tool.ruff]
 line-length = 100
@@ -33,7 +44,14 @@ target-version = "py312"
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "S", "N", "RUF"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["careercrew_api", "careercrew_contracts", "careercrew_ports"]
+known-first-party = [
+  "careercrew_agents",
+  "careercrew_api",
+  "careercrew_contracts",
+  "careercrew_dapr",
+  "careercrew_ports",
+  "careercrew_worker",
+]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101"]
@@ -42,8 +60,15 @@ known-first-party = ["careercrew_api", "careercrew_contracts", "careercrew_ports
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-mypy_path = "packages/contracts/src:packages/ports/src:apps/api/src"
-packages = ["careercrew_api", "careercrew_contracts", "careercrew_ports"]
+mypy_path = "packages/contracts/src:packages/ports/src:packages/dapr/src:packages/agents/src:apps/api/src:apps/worker/src"
+packages = [
+  "careercrew_agents",
+  "careercrew_api",
+  "careercrew_contracts",
+  "careercrew_dapr",
+  "careercrew_ports",
+  "careercrew_worker",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["packages", "apps"]

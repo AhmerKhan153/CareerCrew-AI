@@ -1,0 +1,46 @@
+import pytest
+
+from careercrew_worker.settings import load_settings
+
+
+def test_defaults_match_the_local_stack() -> None:
+    settings = load_settings({})
+    assert settings.dapr_base_url == "http://127.0.0.1:3500"
+    assert settings.pubsub == "jobs"
+    assert settings.jobs_topic == "runs"
+    assert settings.statestore == "statestore"
+    assert settings.model_base_url == "http://localhost:11434/v1"
+    assert settings.model == "qwen3:4b"
+    assert settings.model_timeout_seconds == 120.0
+
+
+def test_values_come_from_the_environment() -> None:
+    settings = load_settings(
+        {
+            "DAPR_HTTP_PORT": "3601",
+            "DAPR_PUBSUB": "queue",
+            "JOBS_TOPIC": "t",
+            "DAPR_STATESTORE": "state",
+            "MODEL_BASE_URL": "https://gateway.test/v1",
+            "MODEL_READER": "gpt-5.4-nano",
+            "MODEL_TIMEOUT_SECONDS": "30",
+        }
+    )
+    assert settings.dapr_base_url == "http://127.0.0.1:3601"
+    assert settings.pubsub == "queue"
+    assert settings.jobs_topic == "t"
+    assert settings.statestore == "state"
+    assert settings.model_base_url == "https://gateway.test/v1"
+    assert settings.model == "gpt-5.4-nano"
+    assert settings.model_timeout_seconds == 30.0
+
+
+@pytest.mark.parametrize("timeout", ["", "soon", "0", "-5", "nan", "inf"])
+def test_invalid_model_timeout_fails_at_startup(timeout: str) -> None:
+    with pytest.raises(ValueError, match="MODEL_TIMEOUT_SECONDS"):
+        load_settings({"MODEL_TIMEOUT_SECONDS": timeout})
+
+
+def test_invalid_dapr_port_fails_at_startup() -> None:
+    with pytest.raises(ValueError, match="DAPR_HTTP_PORT"):
+        load_settings({"DAPR_HTTP_PORT": "abc"})

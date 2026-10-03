@@ -1,0 +1,26 @@
+{
+  "id": "chatcmpl-128",
+  "object": "chat.completion",
+  "created": 1791061633,
+  "model": "qwen3:4b",
+  "system_fingerprint": "fp_ollama",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "Cloud AI Engineer position requiring Azure and Python experience.",
+        "reasoning": "Hmm, the user wants me to summarize a job posting in a very specific way. They've given me a job posting between <job_posting> tags that says: \"We are hiring a Cloud AI Engineer with Azure and Python experience.\"\n\nI need to create one plain sentence of at most 40 words that names the role and its most important requirements. No preamble, no lists, no markdown. Just the core information.\n\nLet me break this down. The role is clearly \"Cloud AI Engineer.\" The most important requirements mentioned are \"Azure\" and \"Python\" experience. That's it - the posting doesn't list other requirements or qualifications.\n\nI should craft a concise sentence like: \"Cloud AI Engineer position requiring Azure and Python experience.\" That's exactly 6 words and under 40 words. It names the role and highlights the key technical requirements without any fluff.\n\nI'll make sure it's strictly one sentence, no extra words, and stays within the word limit. The user wants this for quick reference, so I'll keep it tight and professional.\n\nOkay, that sentence works perfectly. Time to output it exactly as requested.\n"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 120,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens": 243,
+    "total_tokens": 363
+  }
+}

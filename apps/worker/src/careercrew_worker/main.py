@@ -1,0 +1,100 @@
+"""The Worker service: Dapr delivers each queued run to `POST /runs`. Start: `make worker`."""
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import httpx
+from fastapi import APIRouter, FastAPI, Request
+from openai import AsyncOpenAI
+from pydantic import BaseModel, ValidationError
+
+from careercrew_agents import load_prompt
+from careercrew_contracts import RunRequest
+from careercrew_dapr import DaprRunStateStore
+from careercrew_ports import ChatModel, RunStateError, RunStateStore
+from careercrew_worker.model import OpenAIChatModel
+from careercrew_worker.processor import process_run
+from careercrew_worker.settings import Settings, load_settings
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+
+RUNS_ROUTE = "/runs"
+
+# How the app tells Dapr what to do with a delivered message.
+SUCCESS = {"status": "SUCCESS"}
+RETRY = {"status": "RETRY"}
+DROP = {"status": "DROP"}
+
+# Ollama ignores the key and the SDK insists on one. Azure auth is Phase 3 (managed identity).
+_NO_API_KEY = "unused"
+
+
+class _Delivery(BaseModel):
+    """The CloudEvent envelope Dapr wraps around a published message; only `data` matters."""
+
+    data: RunRequest
+
+
+@router.get("/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@router.get("/dapr/subscribe")
+async def subscriptions(request: Request) -> list[dict[str, str]]:
+    """Dapr asks this once at start-up: which topics does the app want, and on which route?"""
+    settings: Settings = request.app.state.settings
+    return [{"pubsubname": settings.pubsub, "topic": settings.jobs_topic, "route": RUNS_ROUTE}]
+
+
+@router.post(RUNS_ROUTE)
+async def handle_run(request: Request) -> dict[str, str]:
+    """Process one delivered run. Always 200; the body tells Dapr to ack, retry or drop."""
+    try:
+        delivery = _Delivery.model_validate_json(await request.body())
+    except ValidationError as exc:
+        logger.error("Dropping a message that is not a RunRequest (%d errors)", exc.error_count())
+        return DROP
+
+    state = request.app.state
+    try:
+        await process_run(delivery.data, state.model, state.run_states, state.prompt)
+    except RunStateError:
+        logger.exception("Could not save run %s; asking Dapr to retry", delivery.data.run_id)
+        return RETRY
+    return SUCCESS
+
+
+@asynccontextmanager
+async def _adapters_lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings: Settings = app.state.settings
+    async with (
+        httpx.AsyncClient(base_url=settings.dapr_base_url, timeout=10.0) as dapr,
+        AsyncOpenAI(
+            base_url=settings.model_base_url,
+            api_key=_NO_API_KEY,
+            timeout=settings.model_timeout_seconds,
+            max_retries=0,
+        ) as openai_client,
+    ):
+        app.state.run_states = DaprRunStateStore(dapr, settings.statestore)
+        app.state.model = OpenAIChatModel(openai_client, settings.model)
+        yield
+
+
+def create_app(model: ChatModel | None = None, run_states: RunStateStore | None = None) -> FastAPI:
+    """Build the app. Pass both fakes in tests; otherwise the real adapters are used."""
+    if model is None and run_states is None:
+        app = FastAPI(title="CareerCrew Worker", lifespan=_adapters_lifespan)
+    elif model is None or run_states is None:
+        raise ValueError("Pass both `model` and `run_states`, or neither")
+    else:
+        app = FastAPI(title="CareerCrew Worker")
+        app.state.model = model
+        app.state.run_states = run_states
+    app.state.settings = load_settings()
+    app.state.prompt = load_prompt("placeholder_summary", version=1)
+    app.include_router(router)
+    return app
