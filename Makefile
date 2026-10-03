@@ -1,6 +1,6 @@
 # One set of commands for humans, AI assistants and CI.
 .DEFAULT_GOAL := help
-.PHONY: help setup up down models logs fmt lint typecheck test check
+.PHONY: help setup up down models api logs fmt lint typecheck test check
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -22,6 +22,10 @@ models: ## Pull the local models used by the agents
 	docker compose exec ollama ollama pull qwen3:4b
 	docker compose exec ollama ollama pull phi4-mini
 	docker compose exec ollama ollama pull nomic-embed-text
+
+api: ## Start the API with its Dapr sidecar (http://localhost:8000; needs `make up`)
+	dapr run --app-id api --app-port 8000 --dapr-http-port 3500 --resources-path components/local -- \
+		uv run uvicorn careercrew_api.main:create_app --factory --port 8000
 
 logs: ## Tail logs from the local stack
 	docker compose logs -f --tail 100

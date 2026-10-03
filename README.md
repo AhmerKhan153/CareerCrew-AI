@@ -39,6 +39,19 @@ make models     # pull local models
 
 Traces: http://localhost:18888 · RabbitMQ: http://localhost:15672
 
+### Run the API
+
+```bash
+make api        # API on http://localhost:8000 with a Dapr sidecar (needs `make up` first)
+
+curl -X POST http://localhost:8000/runs -H 'content-type: application/json' \
+  -d '{"resume_file": "resumes/me.pdf", "job_posting": "Cloud AI Engineer with Azure and Python experience."}'
+# 202 {"schema_version":"1","run_id":"...","status":"queued"}
+```
+
+`POST /runs` validates the body as a `RunRequest` and publishes it to the `runs` topic on the Dapr `jobs`
+component (RabbitMQ locally). Invalid input returns 422. `GET /health` returns `{"status":"ok"}`.
+
 ## Layout
 
 ```
