@@ -8,6 +8,7 @@ dependencies = [
   "careercrew-contracts",
   "careercrew-dapr",
   "careercrew-ports",
+  "careercrew-telemetry",
   "fastapi>=0.115",
   "httpx>=0.27",
   "httpx2>=2.13",
@@ -27,3 +28,4 @@ careercrew-agents = { workspace = true }
 careercrew-contracts = { workspace = true }
 careercrew-dapr = { workspace = true }
 careercrew-ports = { workspace = true }
+careercrew-telemetry = { workspace = true }

@@ -1,0 +1,18 @@
+"""OpenTelemetry for every service. The only package that imports the OpenTelemetry SDK."""
+
+from opentelemetry.trace import Span, Tracer
+
+from careercrew_telemetry.genai import chat_span, record_token_usage
+from careercrew_telemetry.run_scope import RUN_ID_ATTRIBUTE, run_scope
+from careercrew_telemetry.setup import Telemetry, setup_telemetry
+
+__all__ = [
+    "RUN_ID_ATTRIBUTE",
+    "Span",
+    "Telemetry",
+    "Tracer",
+    "chat_span",
+    "record_token_usage",
+    "run_scope",
+    "setup_telemetry",
+]
