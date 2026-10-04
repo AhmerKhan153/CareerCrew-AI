@@ -1,0 +1,158 @@
+import asyncio
+import json
+from pathlib import Path
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+
+from careercrew_contracts import RunRequest, RunState
+from careercrew_ports import ChatModelError
+from careercrew_telemetry import RUN_ID_ATTRIBUTE, Telemetry, Tracer
+from careercrew_telemetry.testing import in_memory_telemetry
+from careercrew_worker.main import create_app
+from careercrew_worker.model import MAX_OUTPUT_TOKENS, open_chat_model
+from careercrew_worker.settings import load_settings
+
+FIXTURES = Path(__file__).parent / "fixtures"
+RECORDED = json.loads((FIXTURES / "chat_completion.json").read_text(encoding="utf-8"))
+POSTING = "We are hiring a Cloud AI Engineer with Azure and Python experience."
+RUN = RunRequest(resume_file="resumes/me.pdf", job_posting=POSTING)
+TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
+TRACEPARENT = f"00-{TRACE_ID}-b7ad6b7169203331-01"
+
+
+class TracedModel:
+    """Starts a span the way the real adapter does, without calling a model."""
+
+    def __init__(self, tracer: Tracer) -> None:
+        self._tracer = tracer
+
+    async def complete(self, *, system: str, user: str) -> str:
+        with self._tracer.start_as_current_span("chat fake"):
+            return "A summary."
+
+
+class FakeStore:
+    def __init__(self) -> None:
+        self.states: dict[str, RunState] = {}
+
+    async def save(self, state: RunState) -> None:
+        self.states[state.run_id] = state
+
+    async def get(self, run_id: str) -> RunState | None:
+        return self.states.get(run_id)
+
+
+def _complete(telemetry: Telemetry, transport: httpx2.MockTransport) -> str:
+    async def run() -> str:
+        async with open_chat_model(
+            base_url="http://model.test:11434/v1",
+            model="qwen3:4b",
+            timeout_seconds=5.0,
+            transport=transport,
+            provider="ollama",
+            tracer=telemetry.tracer("test"),
+        ) as model:
+            return await model.complete(system="Summarise the posting.", user=POSTING)
+
+    return asyncio.run(run())
+
+
+def test_a_delivered_run_continues_the_trace_dapr_carried_and_tags_every_span() -> None:
+    telemetry, spans = in_memory_telemetry()
+    app = create_app(
+        model=TracedModel(telemetry.tracer("test")),
+        run_states=FakeStore(),
+        settings=load_settings({}),
+        telemetry=telemetry,
+    )
+    body = json.dumps({"specversion": "1.0", "data": RUN.model_dump(mode="json")})
+
+    reply = TestClient(app).post(
+        "/runs",
+        content=body,
+        headers={"content-type": "application/cloudevents+json", "traceparent": TRACEPARENT},
+    )
+
+    assert reply.json() == {"status": "SUCCESS"}
+    finished = spans.get_finished_spans()
+    assert [span.name for span in finished] == ["chat fake", "POST /runs"]
+    for span in finished:
+        assert format(span.context.trace_id, "032x") == TRACE_ID
+        assert span.attributes is not None
+        assert span.attributes[RUN_ID_ATTRIBUTE] == RUN.run_id
+        assert POSTING not in span.to_json()
+
+
+def test_dapr_start_up_calls_are_not_traced() -> None:
+    telemetry, spans = in_memory_telemetry()
+    app = create_app(
+        model=TracedModel(telemetry.tracer("test")),
+        run_states=FakeStore(),
+        settings=load_settings({}),
+        telemetry=telemetry,
+    )
+
+    assert TestClient(app).get("/dapr/subscribe").status_code == 200
+
+    assert spans.get_finished_spans() == ()
+
+
+def test_the_model_call_is_a_chat_span_with_the_model_and_token_counts() -> None:
+    telemetry, spans = in_memory_telemetry()
+    transport = httpx2.MockTransport(lambda _: httpx2.Response(200, json=RECORDED))
+
+    _complete(telemetry, transport)
+
+    (span,) = spans.get_finished_spans()
+    assert span.name == "chat qwen3:4b"
+    assert span.attributes is not None
+    assert span.attributes["gen_ai.provider.name"] == "ollama"
+    assert span.attributes["gen_ai.request.model"] == "qwen3:4b"
+    assert span.attributes["gen_ai.request.max_tokens"] == MAX_OUTPUT_TOKENS
+    assert span.attributes["server.address"] == "model.test"
+    assert span.attributes["gen_ai.usage.input_tokens"] == RECORDED["usage"]["prompt_tokens"]
+    assert span.attributes["gen_ai.usage.output_tokens"] == RECORDED["usage"]["completion_tokens"]
+    assert POSTING not in span.to_json()
+
+
+def test_a_failed_model_call_marks_the_chat_span_as_an_error() -> None:
+    telemetry, spans = in_memory_telemetry()
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout(f"timed out sending {POSTING}", request=request)
+
+    with pytest.raises(ChatModelError):
+        _complete(telemetry, httpx2.MockTransport(handler))
+
+    (span,) = spans.get_finished_spans()
+    assert span.status.status_code.name == "ERROR"
+    assert span.attributes is not None
+    assert span.attributes["error.type"] == "APITimeoutError"
+    assert POSTING not in span.to_json()
+
+
+def test_a_reply_without_text_marks_the_chat_span_as_an_error() -> None:
+    telemetry, spans = in_memory_telemetry()
+    transport = httpx2.MockTransport(
+        lambda _: httpx2.Response(200, json={**RECORDED, "choices": []})
+    )
+
+    with pytest.raises(ChatModelError):
+        _complete(telemetry, transport)
+
+    (span,) = spans.get_finished_spans()
+    assert span.status.status_code.name == "ERROR"
+    assert span.attributes is not None
+    assert span.attributes["error.type"] == "ChatModelError"
+
+
+def test_default_app_traces_when_the_environment_names_an_endpoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317")
+    assert create_app(settings=load_settings({})).state.telemetry.enabled
+
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT")
+    assert not create_app(settings=load_settings({})).state.telemetry.enabled

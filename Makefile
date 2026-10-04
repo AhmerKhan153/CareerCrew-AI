@@ -23,12 +23,16 @@ models: ## Pull the local models used by the agents
 	docker compose exec ollama ollama pull phi4-mini
 	docker compose exec ollama ollama pull nomic-embed-text
 
+# Where the services and their sidecars send traces: the Aspire Dashboard from `make up`.
+api worker: export OTEL_EXPORTER_OTLP_ENDPOINT ?= http://localhost:4317
+DAPR_CONFIG ?= components/local/config.yaml
+
 API_PORT ?= 8000
 DAPR_HTTP_PORT ?= 3500
 
 api: ## Start the API with its Dapr sidecar (http://localhost:8000; needs `make up`)
 	dapr run --app-id api --app-port $(API_PORT) --dapr-http-port $(DAPR_HTTP_PORT) \
-		--resources-path components/local -- \
+		--resources-path components/local --config $(DAPR_CONFIG) -- \
 		uv run uvicorn careercrew_api.main:create_app --factory --port $(API_PORT)
 
 WORKER_PORT ?= 8001
@@ -36,7 +40,7 @@ WORKER_DAPR_HTTP_PORT ?= 3501
 
 worker: ## Start the Worker with its Dapr sidecar (needs `make up` and `make models`)
 	dapr run --app-id worker --app-port $(WORKER_PORT) --dapr-http-port $(WORKER_DAPR_HTTP_PORT) \
-		--resources-path components/local -- \
+		--resources-path components/local --config $(DAPR_CONFIG) -- \
 		uv run uvicorn careercrew_worker.main:create_app --factory --port $(WORKER_PORT)
 
 logs: ## Tail logs from the local stack

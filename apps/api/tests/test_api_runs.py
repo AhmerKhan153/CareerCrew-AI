@@ -176,6 +176,7 @@ def test_default_app_wires_the_dapr_publisher_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("DAPR_HTTP_PORT", "3600")
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
     monkeypatch.setenv("DAPR_PUBSUB", "queue")
     monkeypatch.setenv("JOBS_TOPIC", "topic")
     monkeypatch.setenv("DAPR_STATESTORE", "state")

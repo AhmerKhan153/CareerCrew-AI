@@ -206,6 +206,7 @@ def test_default_app_wires_the_adapters_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("DAPR_HTTP_PORT", "3601")
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
     monkeypatch.setenv("DAPR_STATESTORE", "state")
     monkeypatch.setenv("MODEL_BASE_URL", "http://model.test/v1")
     monkeypatch.setenv("MODEL_READER", "some-model")

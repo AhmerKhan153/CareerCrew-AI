@@ -15,9 +15,12 @@ from careercrew_api.settings import load_settings
 from careercrew_contracts import RunAccepted, RunRequest, RunState, RunStatus
 from careercrew_dapr import DaprRunStateStore
 from careercrew_ports import JobPublisher, JobPublishError, RunStateError, RunStateStore
+from careercrew_telemetry import Telemetry, run_scope, setup_telemetry
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+SERVICE_NAME = "careercrew-api"
 
 # Run IDs are minted by the server as 32 lower-case hex characters; nothing else can exist.
 RunId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
@@ -46,21 +49,22 @@ async def create_run(
 ) -> RunAccepted:
     """Queue a tailoring run and return its ID straight away; the Worker does the work later."""
     run = RunRequest(resume_file=body.resume_file, job_posting=body.job_posting)
-    try:
-        # Saved before publishing, so the Worker's later states can never be overwritten by this.
-        await run_states.save(RunState(run_id=run.run_id, status=RunStatus.QUEUED))
-        await publisher.publish(run)
-    except RunStateError as exc:
-        logger.exception("Could not save run %s", run.run_id)
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, "The run store is unavailable; try again."
-        ) from exc
-    except JobPublishError as exc:
-        logger.exception("Could not queue run %s", run.run_id)
-        await _mark_not_queued(run.run_id, run_states)
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, "The job queue is unavailable; try again."
-        ) from exc
+    with run_scope(run.run_id):
+        try:
+            # Saved before publishing, so this can never overwrite the Worker's later states.
+            await run_states.save(RunState(run_id=run.run_id, status=RunStatus.QUEUED))
+            await publisher.publish(run)
+        except RunStateError as exc:
+            logger.exception("Could not save run %s", run.run_id)
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE, "The run store is unavailable; try again."
+            ) from exc
+        except JobPublishError as exc:
+            logger.exception("Could not queue run %s", run.run_id)
+            await _mark_not_queued(run.run_id, run_states)
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE, "The job queue is unavailable; try again."
+            ) from exc
     return RunAccepted(run_id=run.run_id, status=RunStatus.QUEUED)
 
 
@@ -69,13 +73,14 @@ async def get_run(
     run_id: RunId, run_states: Annotated[RunStateStore, Depends(get_run_states)]
 ) -> RunState:
     """Return what is known about a run: its status and, once finished, the result or error."""
-    try:
-        state = await run_states.get(run_id)
-    except RunStateError as exc:
-        logger.exception("Could not read run %s", run_id)
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, "The run store is unavailable; try again."
-        ) from exc
+    with run_scope(run_id):
+        try:
+            state = await run_states.get(run_id)
+        except RunStateError as exc:
+            logger.exception("Could not read run %s", run_id)
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE, "The run store is unavailable; try again."
+            ) from exc
     if state is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such run.")
     return state
@@ -93,24 +98,37 @@ async def _mark_not_queued(run_id: str, run_states: RunStateStore) -> None:
 @asynccontextmanager
 async def _dapr_lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = load_settings()
-    async with httpx.AsyncClient(base_url=settings.dapr_base_url, timeout=10.0) as client:
-        app.state.publisher = DaprJobPublisher(client, settings.pubsub, settings.jobs_topic)
-        app.state.run_states = DaprRunStateStore(client, settings.statestore)
-        yield
+    telemetry: Telemetry = app.state.telemetry
+    try:
+        async with httpx.AsyncClient(base_url=settings.dapr_base_url, timeout=10.0) as client:
+            telemetry.instrument_client(client)
+            app.state.publisher = DaprJobPublisher(client, settings.pubsub, settings.jobs_topic)
+            app.state.run_states = DaprRunStateStore(client, settings.statestore)
+            yield
+    finally:
+        telemetry.shutdown()
 
 
 def create_app(
-    publisher: JobPublisher | None = None, run_states: RunStateStore | None = None
+    publisher: JobPublisher | None = None,
+    run_states: RunStateStore | None = None,
+    telemetry: Telemetry | None = None,
 ) -> FastAPI:
-    """Build the app. Pass both fakes in tests; otherwise the Dapr adapters are used."""
+    """Build the app. Pass both fakes in tests; otherwise the Dapr adapters are used.
+
+    `telemetry` defaults to the process environment with the Dapr adapters, and to off with fakes.
+    """
     if publisher is None and run_states is None:
         app = FastAPI(title="CareerCrew API", lifespan=_dapr_lifespan)
+        app.state.telemetry = telemetry or setup_telemetry(SERVICE_NAME)
     elif publisher is None or run_states is None:
         raise ValueError("Pass both `publisher` and `run_states`, or neither")
     else:
         app = FastAPI(title="CareerCrew API")
         app.state.publisher = publisher
         app.state.run_states = run_states
+        app.state.telemetry = telemetry or Telemetry.disabled()
     app.add_middleware(BodySizeLimit, max_bytes=MAX_BODY_BYTES)
     app.include_router(router)
+    app.state.telemetry.instrument_app(app)
     return app

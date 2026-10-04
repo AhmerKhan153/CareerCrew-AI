@@ -9,6 +9,7 @@ def test_defaults_match_the_local_stack() -> None:
     assert settings.pubsub == "jobs"
     assert settings.jobs_topic == "runs"
     assert settings.statestore == "statestore"
+    assert settings.model_provider == "ollama"
     assert settings.model_base_url == "http://localhost:11434/v1"
     assert settings.model == "qwen3:4b"
     assert settings.model_timeout_seconds == 300.0
@@ -21,6 +22,7 @@ def test_values_come_from_the_environment() -> None:
             "DAPR_PUBSUB": "queue",
             "JOBS_TOPIC": "t",
             "DAPR_STATESTORE": "state",
+            "MODEL_PROVIDER": "foundry",
             "MODEL_BASE_URL": "https://gateway.test/v1",
             "MODEL_READER": "gpt-5.4-nano",
             "MODEL_TIMEOUT_SECONDS": "30",
@@ -30,6 +32,7 @@ def test_values_come_from_the_environment() -> None:
     assert settings.pubsub == "queue"
     assert settings.jobs_topic == "t"
     assert settings.statestore == "state"
+    assert settings.model_provider == "foundry"
     assert settings.model_base_url == "https://gateway.test/v1"
     assert settings.model == "gpt-5.4-nano"
     assert settings.model_timeout_seconds == 30.0

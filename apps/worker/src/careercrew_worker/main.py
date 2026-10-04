@@ -12,6 +12,7 @@ from careercrew_agents import load_prompt
 from careercrew_contracts import RunRequest, RunState, RunStatus
 from careercrew_dapr import DaprRunStateStore
 from careercrew_ports import ChatModel, RunStateError, RunStateStore
+from careercrew_telemetry import Telemetry, run_scope, setup_telemetry
 from careercrew_worker.model import open_chat_model
 from careercrew_worker.processor import SummaryPrompt, process_run
 from careercrew_worker.settings import Settings, load_settings
@@ -20,6 +21,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 RUNS_ROUTE = "/runs"
+SERVICE_NAME = "careercrew-worker"
 
 # How the app tells Dapr what to do with a delivered message.
 SUCCESS = {"status": "SUCCESS"}
@@ -55,17 +57,18 @@ async def handle_run(request: Request) -> dict[str, str]:
         return DROP
 
     state = request.app.state
-    try:
-        await process_run(delivery.data, state.model, state.run_states, state.prompt)
-    except RunStateError:
-        logger.exception("Could not save run %s; asking Dapr to retry", delivery.data.run_id)
-        return RETRY
-    except Exception as exc:
-        # A bug, not an outage: retrying would fail the same way. Only the type is logged,
-        # because the message of an unknown error may quote the posting.
-        logger.error("Run %s hit an unexpected %s", delivery.data.run_id, type(exc).__name__)
-        await _mark_failed(delivery.data.run_id, state.run_states)
-        return DROP
+    with run_scope(delivery.data.run_id):
+        try:
+            await process_run(delivery.data, state.model, state.run_states, state.prompt)
+        except RunStateError:
+            logger.exception("Could not save run %s; asking Dapr to retry", delivery.data.run_id)
+            return RETRY
+        except Exception as exc:
+            # A bug, not an outage: retrying would fail the same way. Only the type is logged,
+            # because the message of an unknown error may quote the posting.
+            logger.error("Run %s hit an unexpected %s", delivery.data.run_id, type(exc).__name__)
+            await _mark_failed(delivery.data.run_id, state.run_states)
+            return DROP
     return SUCCESS
 
 
@@ -83,40 +86,52 @@ async def _mark_failed(run_id: str, run_states: RunStateStore) -> None:
 @asynccontextmanager
 async def _adapters_lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = app.state.settings
-    async with (
-        httpx.AsyncClient(base_url=settings.dapr_base_url, timeout=10.0) as dapr,
-        open_chat_model(
-            base_url=settings.model_base_url,
-            model=settings.model,
-            timeout_seconds=settings.model_timeout_seconds,
-        ) as model,
-    ):
-        app.state.run_states = DaprRunStateStore(dapr, settings.statestore)
-        app.state.model = model
-        yield
+    telemetry: Telemetry = app.state.telemetry
+    try:
+        async with (
+            httpx.AsyncClient(base_url=settings.dapr_base_url, timeout=10.0) as dapr,
+            open_chat_model(
+                base_url=settings.model_base_url,
+                model=settings.model,
+                timeout_seconds=settings.model_timeout_seconds,
+                provider=settings.model_provider,
+                tracer=telemetry.tracer("careercrew_worker.model"),
+            ) as model,
+        ):
+            telemetry.instrument_client(dapr)
+            app.state.run_states = DaprRunStateStore(dapr, settings.statestore)
+            app.state.model = model
+            yield
+    finally:
+        telemetry.shutdown()
 
 
 def create_app(
     model: ChatModel | None = None,
     run_states: RunStateStore | None = None,
     settings: Settings | None = None,
+    telemetry: Telemetry | None = None,
 ) -> FastAPI:
     """Build the app. Pass both fakes in tests; otherwise the real adapters are used.
 
-    `settings` default to the process environment.
+    `settings` default to the process environment. So does `telemetry` with the real adapters;
+    with fakes it defaults to off.
     """
     if model is None and run_states is None:
         app = FastAPI(title="CareerCrew Worker", lifespan=_adapters_lifespan)
+        app.state.telemetry = telemetry or setup_telemetry(SERVICE_NAME)
     elif model is None or run_states is None:
         raise ValueError("Pass both `model` and `run_states`, or neither")
     else:
         app = FastAPI(title="CareerCrew Worker")
         app.state.model = model
         app.state.run_states = run_states
+        app.state.telemetry = telemetry or Telemetry.disabled()
     app.state.settings = settings or load_settings()
     app.state.prompt = SummaryPrompt(
         system=load_prompt("placeholder_summary", version=1),
         reminder=load_prompt("placeholder_summary_reminder", version=1),
     )
     app.include_router(router)
+    app.state.telemetry.instrument_app(app)
     return app

@@ -14,6 +14,7 @@ class Settings:
     pubsub: str
     jobs_topic: str
     statestore: str
+    model_provider: str
     model_base_url: str
     model: str
     model_timeout_seconds: float
@@ -27,6 +28,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         pubsub=source.get("DAPR_PUBSUB", "jobs"),
         jobs_topic=source.get("JOBS_TOPIC", "runs"),
         statestore=source.get("DAPR_STATESTORE", "statestore"),
+        model_provider=source.get("MODEL_PROVIDER", "ollama"),
         model_base_url=source.get("MODEL_BASE_URL", "http://localhost:11434/v1"),
         model=source.get("MODEL_READER", "qwen3:4b"),
         model_timeout_seconds=_seconds(source.get("MODEL_TIMEOUT_SECONDS", "300")),
