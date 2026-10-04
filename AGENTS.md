@@ -1,6 +1,6 @@
 # AGENTS.md — rules for every AI assistant in this repo
 
-This file is the single source of rules for Claude Code, GitHub Copilot and any other coding agent.
+This file is the single source of rules for Claude Code and any other coding agent.
 Humans follow it too. If a rule here conflicts with a request, stop and ask.
 
 ## 1. Read before you act

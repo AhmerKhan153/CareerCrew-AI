@@ -22,8 +22,6 @@
       "Bash(git diff:*)",
       "Bash(git log:*)",
       "Bash(git branch:*)",
-      "Bash(gh issue view:*)",
-      "Bash(gh issue list:*)",
       "Bash(az bicep build:*)"
     ],
     "ask": [

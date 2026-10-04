@@ -58,7 +58,7 @@ whole trace visible.
 - **Refs:** blueprint `02-tech-ladder.md` (cards 5, 11)
 
 ### P1-05 · One trace across the system
-- **Status:** todo
+- **Status:** in-progress
 - **Story:** As the developer, I can see one request end to end, so I can debug anything.
 - **Acceptance criteria:**
   - [ ] A shared `packages/telemetry` sets up OpenTelemetry for any service
@@ -73,8 +73,8 @@ whole trace visible.
 - **Acceptance criteria:**
   - [ ] Repo pushed to GitHub (public); CI workflow is green
   - [ ] Branch protection on `main`: pull request + passing checks required
-  - [ ] `.github/CODEOWNERS` has the real username
-- **Refs:** `.github/workflows/ci.yml`
+  - [ ] Dependabot is enabled and opens its first update pull request
+- **Refs:** `.github/workflows/ci.yml`, `.github/dependabot.yml`
 
 ---
 

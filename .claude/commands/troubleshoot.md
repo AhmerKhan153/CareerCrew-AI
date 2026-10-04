@@ -10,6 +10,7 @@ Follow the protocol in `AGENTS.md` section 8:
 2. Check `docs/runbooks/troubleshooting.md` for a known fix.
 3. Gather evidence (read-only first): test output, `docker compose ps`, `docker compose logs <service>`,
    `dapr list`, and the trace for the run ID in the Aspire Dashboard.
-4. List up to three hypotheses, most likely first, with the evidence for each.
+4. List up to three hypotheses, most likely first, with the evidence for each. Explain the cause in .NET terms
+   (what the equivalent failure would look like in an ASP.NET Core app).
 5. Propose the smallest fix and a regression test. Wait for approval before changing anything outside tests.
 6. After it's fixed, add a runbook entry: Symptom → Cause → Fix → Prevention.

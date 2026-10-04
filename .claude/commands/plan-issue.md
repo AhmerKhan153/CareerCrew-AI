@@ -5,7 +5,7 @@ argument-hint: <issue number or short title>
 Plan issue $ARGUMENTS. Do not write or change code yet.
 
 1. Read `AGENTS.md`, `docs/context/project-state.md`, and the parts of `docs/blueprint/` and `docs/adr/` this issue touches.
-2. If $ARGUMENTS is a GitHub issue number, read it with `gh issue view $ARGUMENTS`.
+2. If $ARGUMENTS is a story ID (e.g. `P1-04`), read that story in `docs/backlog.md`.
 3. Reply with:
    - **Goal** in one sentence, and the issue's "Done when" check.
    - **Files** to create or change, one line each on why.
@@ -13,4 +13,6 @@ Plan issue $ARGUMENTS. Do not write or change code yet.
    - **Tests and evals** you will write first.
    - **Risks or conflicts** with AGENTS.md or any ADR.
    - **Out of scope**: what you will deliberately not do.
+   - **In .NET terms**: for each file and concept above, the closest ASP.NET Core / C# equivalent, and where it
+     differs (see `docs/context/dotnet-map.md`).
 4. Stop and wait for approval.

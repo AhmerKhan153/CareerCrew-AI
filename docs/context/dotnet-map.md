@@ -1,0 +1,45 @@
+# Python ↔ .NET map
+
+The developer comes from .NET. Use these comparisons when explaining plans, issues and code.
+Say where the analogy breaks down; don't force it.
+
+| In this repo (Python) | Closest .NET equivalent | Where it differs |
+| --- | --- | --- |
+| `uv` | `dotnet` CLI + NuGet | Also creates the isolated environment (`.venv`) |
+| `pyproject.toml` | `.csproj` | One file also holds linter, type-checker and test settings |
+| uv workspace (`packages/*`, `apps/*`) | Solution (`.sln`) with several projects | Members are listed by folder pattern |
+| `uv.lock` | `packages.lock.json` | Always generated |
+| `.venv/` | Restored NuGet packages for this project | A folder inside the repo; never committed |
+| Package (`packages/contracts`) | Class library project | |
+| `import x` / `from x import y` | `using` | Imports run code at load time |
+| Pydantic `BaseModel` | `record` + DataAnnotations / FluentValidation | Validation happens when the object is created |
+| `Protocol` / abstract base class (a "port") | `interface` | Protocols are structural: no explicit "implements" |
+| Adapter class | Class implementing the interface, registered in DI | Chosen by configuration at startup |
+| FastAPI | ASP.NET Core Minimal APIs | |
+| FastAPI `Depends(...)` | Built-in dependency injection | Declared per parameter, not in a container |
+| Decorator (`@app.post`) | Attribute (`[HttpPost]`) | Decorators are functions that wrap the target |
+| `async def` / `await` | `async Task` / `await` | Same idea; event loop instead of thread pool |
+| Type hints + mypy (strict) | The C# compiler's type checking, nullable enabled | Checked by a tool, not at runtime |
+| Ruff | Roslyn analyzers + `dotnet format` | |
+| pytest, fixtures | xUnit, fixtures / `IClassFixture` | Plain functions, no test classes needed |
+| `Makefile` | `dotnet` commands in a script, or Nuke / Cake | |
+| pre-commit | Husky.NET | |
+| Environment variables + `.env` | `appsettings.json` + user secrets + environment variables | |
+| `uvicorn` | Kestrel | |
+| Exceptions (`raise`, `try/except`) | `throw`, `try/catch` | |
+| `list[str]`, `dict[str, int]` | `List<string>`, `Dictionary<string,int>` | |
+| `StrEnum` | `enum` (with string values) | |
+| Docker Compose stack | .NET Aspire AppHost | The Aspire Dashboard used here is the same one |
+| Dapr (Python SDK / HTTP) | Dapr .NET SDK | Same building blocks and component files |
+| Microsoft Agent Framework (Python) | Microsoft Agent Framework (.NET) | Same concepts: agents, workflows, checkpoints |
+| OpenTelemetry (Python) | OpenTelemetry (.NET) / `ActivitySource` | A span is an `Activity` |
+| Dapr pub/sub subscription (`GET /dapr/subscribe` + a POST route) | MassTransit `IConsumer<T>` / `[Topic]` on a controller action | The sidecar calls your app over HTTP; the reply body (`SUCCESS`/`RETRY`/`DROP`) is the ack |
+| Dapr state store over HTTP | `IDistributedCache` / `DaprClient.GetStateAsync` | Keys are prefixed with the app ID unless `keyPrefix: none` |
+| Dapr `Resiliency` YAML | Polly policies | Configured outside the code, per component |
+| `@asynccontextmanager` / `async with` | `await using` + `IAsyncDisposable` | |
+| FastAPI `lifespan` | `IHostedService` start/stop, or `builder.Services` singletons | One function: code before `yield` is start-up, after is shutdown |
+| `create_app(...)` factory with fakes passed in | `WebApplicationFactory<T>` + `ConfigureTestServices` | |
+| `httpx.MockTransport` | A fake `HttpMessageHandler` | |
+| `openai.AsyncOpenAI` | `OpenAIClient` / `IChatClient` (Microsoft.Extensions.AI) | |
+| `importlib.resources` (prompt files in a package) | Embedded resources (`GetManifestResourceStream`) | |
+| `@dataclass(frozen=True)` | `record` (positional, immutable) | No validation; Pydantic is used where input is untrusted |

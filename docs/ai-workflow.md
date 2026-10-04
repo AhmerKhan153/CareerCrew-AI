@@ -15,7 +15,7 @@ clear rules, the right context, small tasks, and review before anything merges. 
 
 | Layer | File(s) | Answers | Changes |
 | --- | --- | --- | --- |
-| Rules | `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md` | "How do we work here?" | Rarely |
+| Rules | `AGENTS.md`, `CLAUDE.md` | "How do we work here?" | Rarely |
 | Scope | `docs/blueprint/` | "What are we building and why?" | Locked; changes via ADR |
 | Backlog | `docs/backlog.md` | "What do I do next, and when is it done?" | Every story |
 | Decisions | `docs/adr/` | "Why is it like this?" | Each new decision |
@@ -31,13 +31,13 @@ past failures before it touches anything.
 
 ```mermaid
 flowchart LR
-  I[GitHub issue<br/>What / Why / Done when] --> P["/plan-issue<br/>AI proposes a plan"]
+  I["/next<br/>story from docs/backlog.md"] --> P[Plan<br/>AI proposes, in .NET terms]
   P --> A{You approve?}
   A -- no, adjust --> P
   A -- yes --> B["/implement<br/>branch + small commits"]
   B --> C["make check<br/>lint, types, tests"]
   C --> R[reviewer subagent<br/>checks against AGENTS.md]
-  R --> PR[Pull request<br/>template + CI]
+  R --> PR[Pull request<br/>CI must pass]
   PR --> M[Merge]
   M --> S["/update-state"]
 ```
@@ -47,7 +47,7 @@ flowchart LR
 2. **Review the plan** it proposes: files, contracts, tests and risks. Ask questions; then approve.
 3. **It implements** on a branch, commits in small steps, runs `make check`, and ticks the acceptance criteria.
 4. **Review** — ask the `reviewer` subagent, then read the diff yourself. You are accountable for what merges.
-5. **Pull request** — the template asks how AI was used and what you verified; CI must pass.
+5. **Pull request** — say what changed and how you verified it; CI must pass.
 6. **`/update-state`** — the AI updates `project-state.md`, so the next session starts with full context.
 
 ## 4. Guardrails already configured
@@ -68,7 +68,6 @@ runbook entry. Paste the exact error; never paste secrets.
 | Tool | Role |
 | --- | --- |
 | **Claude Code** (VS Code extension + terminal) | Main builder: plans, multi-file changes, runs tests |
-| **GitHub Copilot** (optional) | Inline completions; reads the same rules |
 | **MCP servers** | `microsoft-learn` for current Azure docs; add GitHub and Azure MCP servers when needed |
 | **WSL (Ubuntu) + Makefile** | One environment and one set of commands for you, the AI and CI |
 

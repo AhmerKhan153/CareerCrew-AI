@@ -10,7 +10,7 @@
 
 - Blueprint locked and committed to `docs/blueprint/` (online source: CareerCrew — Project Blueprint).
 - Repo scaffold: AI rules (`AGENTS.md`, `CLAUDE.md`), Claude Code settings, Compose stack,
-  Dapr components (local + Azure templates), contracts package, CI, issue/PR templates, ADRs 0001–0006.
+  Dapr components (local + Azure templates), contracts package, CI and Dependabot (`.github/` holds only those two), ADRs 0001–0006.
 
 - **P1-01 Project tooling works** (3 Oct): `make setup` and `make check` pass (6 tests); first commit on `main`.
 - **P1-02 Local stack runs** (3 Oct): documentdb, rabbitmq, azurite, aspire, ollama and Dapr's Redis up; models
@@ -35,8 +35,6 @@
 3. P2-01 Agent Framework workflow with checkpoints (after Phase 1).
 
 ## Open questions
-
-- Set your GitHub username in `.github/CODEOWNERS` (story P1-06).
 
 - ADR still missing for "call Dapr over HTTP with `httpx`, no SDK" and "ports live in `packages/ports`"; P1-04
   built on both (`packages/dapr`). Same ADR could record `keyPrefix: none` + `run:` keys on the shared store.
