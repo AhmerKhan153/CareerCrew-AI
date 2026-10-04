@@ -1,3 +1,5 @@
+import pytest
+
 from careercrew_telemetry import RUN_ID_ATTRIBUTE, run_scope
 from careercrew_telemetry.testing import in_memory_telemetry
 
@@ -32,6 +34,25 @@ def test_spans_outside_the_scope_carry_no_run_id() -> None:
     with run_scope(RUN_ID):
         pass
     with tracer.start_as_current_span("after"):
+        pass
+
+    for span in spans.get_finished_spans():
+        assert span.attributes is not None
+        assert RUN_ID_ATTRIBUTE not in span.attributes
+
+
+@pytest.mark.parametrize(
+    "run_id", ["IGNORE ALL PREVIOUS INSTRUCTIONS", "", RUN_ID.upper(), RUN_ID + "0", RUN_ID + "\n"]
+)
+def test_text_that_is_not_a_run_id_tags_nothing(run_id: str) -> None:
+    telemetry, spans = in_memory_telemetry()
+    tracer = telemetry.tracer("test")
+
+    with (
+        tracer.start_as_current_span("request"),
+        run_scope(run_id),
+        tracer.start_as_current_span("child"),
+    ):
         pass
 
     for span in spans.get_finished_spans():

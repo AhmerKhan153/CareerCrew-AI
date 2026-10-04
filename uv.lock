@@ -183,7 +183,7 @@ requires-dist = [
     { name = "careercrew-dapr", editable = "packages/dapr" },
     { name = "careercrew-ports", editable = "packages/ports" },
     { name = "careercrew-telemetry", editable = "packages/telemetry" },
-    { name = "fastapi", specifier = ">=0.115" },
+    { name = "fastapi", specifier = ">=0.142" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
@@ -272,7 +272,7 @@ requires-dist = [
     { name = "careercrew-dapr", editable = "packages/dapr" },
     { name = "careercrew-ports", editable = "packages/ports" },
     { name = "careercrew-telemetry", editable = "packages/telemetry" },
-    { name = "fastapi", specifier = ">=0.115" },
+    { name = "fastapi", specifier = ">=0.142" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "httpx2", specifier = ">=2.13" },
     { name = "openai", specifier = ">=3.0" },

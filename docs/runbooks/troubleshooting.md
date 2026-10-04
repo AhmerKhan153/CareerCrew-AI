@@ -35,6 +35,8 @@ Add an entry every time something new breaks. Format: **Symptom → Cause → Fi
    - `pubsub/runs` appears several times: the Worker answered `RETRY` (see the retry entry below).
    - `chat` is red: read `error.type` (`APITimeoutError`, `APIConnectionError`, ...) and see the model entries below.
 
+The services' spans show names, IDs, timings and counts only: paths, query strings and exception messages are
+removed before export, so use the service logs for the detail of an error.
 Only the spans of the two services carry `run_id`; the sidecars' spans are in the same trace but are not tagged.
 The Worker's spans appear up to five seconds after they end, and its `POST /runs` only when the run finishes.
 
@@ -49,7 +51,15 @@ The Worker's spans appear up to five seconds after they end, and its `POST /runs
   hand-written `dapr run` or `uvicorn` command skips them. Services started before P1-05 also need a restart.
 - **Fix:** restart with `make api` and `make worker`. Check the port: `ss -ltn | grep 4317` (the Compose
   `aspire` service maps it to the dashboard's OTLP port).
+  If you point `OTEL_EXPORTER_OTLP_ENDPOINT` somewhere else, change `endpointAddress` in
+  `components/local/config.yaml` too, or the sidecars' half of each trace stays in Aspire.
 - **Prevention:** start services through the Makefile. Tests keep tracing off unless they ask for it.
+
+### Stopping a service hangs for a few seconds
+
+- **Symptom:** Ctrl-C on `make api` or `make worker` takes up to ten seconds while the dashboard is down.
+- **Cause:** on shutdown the service sends its last spans and the exporter retries an unreachable collector.
+- **Fix:** wait, or start the stack (`make up`). Nothing is lost except those spans.
 
 ### Slow builds or hot reload on the Windows drive
 

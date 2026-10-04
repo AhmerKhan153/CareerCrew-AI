@@ -10,11 +10,12 @@ from fastapi.telemetry import TelemetryConfig
 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from opentelemetry.sdk.resources import SERVICE_NAME, SERVICE_NAMESPACE, Resource
-from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor, SimpleSpanProcessor, SpanExporter
 from opentelemetry.trace import NoOpTracerProvider, Tracer
 
 from careercrew_telemetry.run_scope import RunIdSpanProcessor
+from careercrew_telemetry.scrub import ScrubbingSpanExporter
 
 
 def _is_untraced(scope: MutableMapping[str, Any]) -> bool:
@@ -25,7 +26,11 @@ def _is_untraced(scope: MutableMapping[str, Any]) -> bool:
 
 @dataclass(frozen=True)
 class Telemetry:
-    """One service's tracing. Nothing is registered globally, so each app (and test) has its own."""
+    """One service's tracing. No provider is registered globally: each app (and test) has its own.
+
+    How the trace context travels in headers is OpenTelemetry's process-wide default (W3C
+    `traceparent`), which `OTEL_PROPAGATORS` can change.
+    """
 
     _provider: TracerProvider | None
 
@@ -67,7 +72,10 @@ class Telemetry:
         HTTPXClientInstrumentor.instrument_client(client, tracer_provider=self._provider)
 
     def shutdown(self) -> None:
-        """Send any spans still waiting. Call once when the service stops."""
+        """Send any spans still waiting. Call once when the service stops.
+
+        Blocks while it sends (seconds if the collector is down), so async code runs it in a thread.
+        """
         if self._provider is not None:
             self._provider.shutdown()
 
@@ -81,14 +89,15 @@ def setup_telemetry(service_name: str, env: Mapping[str, str] | None = None) -> 
     endpoint = source.get("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip()
     if not endpoint:
         return Telemetry.disabled()
-    exporter = OTLPSpanExporter(endpoint=endpoint)
-    return build_telemetry(service_name, source, BatchSpanProcessor(exporter))
+    return build_telemetry(service_name, source, OTLPSpanExporter(endpoint=endpoint), batch=True)
 
 
 def build_telemetry(
-    service_name: str, env: Mapping[str, str], processor: SpanProcessor
+    service_name: str, env: Mapping[str, str], exporter: SpanExporter, *, batch: bool
 ) -> Telemetry:
-    """Tracing whose finished spans go to `processor`."""
+    """Tracing whose finished spans go, scrubbed, to `exporter`: in batches, or one by one."""
+    scrubbing = ScrubbingSpanExporter(exporter)
+    processor = BatchSpanProcessor(scrubbing) if batch else SimpleSpanProcessor(scrubbing)
     resource = Resource.create(
         {
             SERVICE_NAME: service_name,

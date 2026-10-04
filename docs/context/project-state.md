@@ -31,9 +31,10 @@
 - **P1-05 One trace across the system** (4 Oct): new `packages/telemetry` (the only package that imports the
   OpenTelemetry SDK). Each service gets its own tracer provider: FastAPI's built-in tracing for requests, httpx
   instrumentation for calls to Dapr, `run_scope` to put `run_id` on every span, and a GenAI `chat <model>` span
-  around the model call (model, provider, token counts; never text). Sidecars export to Aspire through
-  `components/local/config.yaml`. Verified live: one trace of 14 spans, API → sidecar → RabbitMQ → sidecar →
-  Worker → model. 149 tests.
+  around the model call (model, provider, token counts; never text). Spans are scrubbed before export
+  (allow-listed attributes only; no URL paths, query strings, exception messages or malformed run IDs).
+  Sidecars export to Aspire through `components/local/config.yaml`. Verified live: one trace of 14 spans,
+  API → sidecar → RabbitMQ → sidecar → Worker → model. 162 tests.
 
 ## Next (stories in `docs/backlog.md`; run `/next`)
 
@@ -48,6 +49,8 @@
   `packages/agents/src/careercrew_agents/prompts/` so they ship inside the package. Update the rule text?
 - `feat/p1-03-api-runs`, `feat/p1-04-worker-processes-run` and `feat/p1-05-one-trace` (each stacked on the one
   before) are not merged into `main`.
+- `RunRequest.run_id` has no format in the contract; the Worker accepts any text as an ID (logs, state keys).
+  Constrain it to 32 hex characters (a `schema_version` decision)?
 - ADR for telemetry? App code imports `careercrew_telemetry` (not a port): OpenTelemetry is treated as
   vendor-neutral, and FastAPI's built-in tracing is used instead of the separate instrumentation package.
 - `.venv` runs Python 3.14 but AGENTS.md says 3.12; pin with `.python-version`?

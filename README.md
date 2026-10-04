@@ -85,7 +85,9 @@ Open the Aspire Dashboard at http://localhost:18888 → **Traces**. Each run is 
 - `packages/telemetry` sets up OpenTelemetry for both services. They trace when `OTEL_EXPORTER_OTLP_ENDPOINT`
   is set; `make api` and `make worker` set it to `http://localhost:4317` unless your shell already has a value.
 - The sidecars send their own spans to the same place (`components/local/config.yaml`).
-- Spans hold IDs, names, timings and token counts. They never hold the posting or the result.
+- Spans hold IDs, names, timings and token counts. Everything else is removed before export
+  (`careercrew_telemetry/scrub.py`): URL paths and query strings, exception messages and stack traces, and
+  anything that is not a well-formed run ID. The posting and the result are never recorded.
 
 ## Layout
 

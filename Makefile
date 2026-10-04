@@ -23,7 +23,8 @@ models: ## Pull the local models used by the agents
 	docker compose exec ollama ollama pull phi4-mini
 	docker compose exec ollama ollama pull nomic-embed-text
 
-# Where the services and their sidecars send traces: the Aspire Dashboard from `make up`.
+# Where the services send traces: the Aspire Dashboard from `make up`. The sidecars' address is
+# in $(DAPR_CONFIG); change both together or the trace is split across two places.
 api worker: export OTEL_EXPORTER_OTLP_ENDPOINT ?= http://localhost:4317
 DAPR_CONFIG ?= components/local/config.yaml
 

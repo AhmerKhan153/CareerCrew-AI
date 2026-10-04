@@ -96,7 +96,9 @@ def test_default_app_traces_when_the_environment_names_an_endpoint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317")
-    assert create_app().state.telemetry.enabled
+    telemetry = create_app().state.telemetry
+    assert telemetry.enabled
+    telemetry.shutdown()
 
     monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT")
     assert not create_app().state.telemetry.enabled
@@ -113,3 +115,20 @@ def test_an_app_built_with_fakes_does_not_trace_unless_asked(
     )
 
     assert not app.state.telemetry.enabled
+
+
+def test_the_default_app_traces_its_own_calls_to_dapr(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DAPR_HTTP_PORT", "1")  # nothing listens there: the call fails fast
+    telemetry, spans = in_memory_telemetry()
+    app = create_app(telemetry=telemetry)
+
+    with TestClient(app) as client:
+        response = client.post("/runs", json=VALID_BODY)
+
+    assert response.status_code == 503
+    by_kind = {span.kind.name: span for span in spans.get_finished_spans()}
+    assert set(by_kind) == {"CLIENT", "SERVER"}
+    assert by_kind["CLIENT"].parent is not None
+    assert by_kind["CLIENT"].parent.span_id == by_kind["SERVER"].context.span_id
+    assert by_kind["CLIENT"].attributes is not None
+    assert RUN_ID_ATTRIBUTE in by_kind["CLIENT"].attributes

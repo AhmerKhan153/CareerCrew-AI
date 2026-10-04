@@ -32,7 +32,7 @@ def chat_span(
     ) as span:
         try:
             yield span
-        except Exception as exc:
+        except BaseException as exc:  # also a cancelled call, e.g. at shutdown
             # Adapters wrap the SDK's error in their own; the wrapped one says what went wrong.
             span.set_attribute("error.type", type(exc.__cause__ or exc).__name__)
             span.set_status(StatusCode.ERROR)

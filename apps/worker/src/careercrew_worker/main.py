@@ -1,5 +1,6 @@
 """The Worker service: Dapr delivers each queued run to `POST /runs`. Start: `make worker`."""
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -103,7 +104,7 @@ async def _adapters_lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.model = model
             yield
     finally:
-        telemetry.shutdown()
+        await asyncio.to_thread(telemetry.shutdown)
 
 
 def create_app(

@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from careercrew_telemetry import chat_span, record_token_usage
@@ -68,3 +70,20 @@ def test_a_failure_marks_the_span_with_the_error_type_but_never_its_message() ->
     assert finished.attributes["error.type"] == "TimeoutError"
     assert finished.events == ()
     assert SECRET not in repr(finished.to_json())
+
+
+def test_a_cancelled_call_is_marked_as_an_error_too() -> None:
+    telemetry, spans = in_memory_telemetry()
+
+    with (
+        pytest.raises(asyncio.CancelledError),
+        chat_span(
+            telemetry.tracer("test"), model="m", provider="p", server_address=None, max_tokens=1
+        ),
+    ):
+        raise asyncio.CancelledError
+
+    (finished,) = spans.get_finished_spans()
+    assert finished.status.status_code.name == "ERROR"
+    assert finished.attributes is not None
+    assert finished.attributes["error.type"] == "CancelledError"

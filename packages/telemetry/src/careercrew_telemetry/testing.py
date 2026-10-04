@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping
 
-from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from careercrew_telemetry.setup import Telemetry, build_telemetry
@@ -13,4 +12,4 @@ def in_memory_telemetry(
 ) -> tuple[Telemetry, InMemorySpanExporter]:
     """Tracing plus the exporter to read finished spans from (`get_finished_spans()`)."""
     exporter = InMemorySpanExporter()
-    return build_telemetry(service_name, env or {}, SimpleSpanProcessor(exporter)), exporter
+    return build_telemetry(service_name, env or {}, exporter, batch=False), exporter

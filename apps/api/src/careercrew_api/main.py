@@ -1,5 +1,6 @@
 """The API service: `GET /health`, `POST /runs`, `GET /runs/{run_id}`. Start: `make api`."""
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -106,7 +107,7 @@ async def _dapr_lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.run_states = DaprRunStateStore(client, settings.statestore)
             yield
     finally:
-        telemetry.shutdown()
+        await asyncio.to_thread(telemetry.shutdown)
 
 
 def create_app(

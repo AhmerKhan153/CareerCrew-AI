@@ -9,7 +9,7 @@ dependencies = [
   "careercrew-dapr",
   "careercrew-ports",
   "careercrew-telemetry",
-  "fastapi>=0.115",
+  "fastapi>=0.142",
   "httpx>=0.27",
   "httpx2>=2.13",
   "openai>=3.0",

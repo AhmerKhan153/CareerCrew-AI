@@ -1,5 +1,6 @@
 """Put the run ID on every span of a run, so one search in the dashboard finds the whole run."""
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -9,14 +10,21 @@ from opentelemetry.sdk.trace import Span, SpanProcessor
 RUN_ID_ATTRIBUTE = "run_id"
 
 _RUN_ID_KEY = context.create_key("careercrew.run_id")
+# The API mints run IDs as 32 lower-case hex characters. A message from elsewhere could carry
+# any text as its ID, and that must not become a span attribute.
+_RUN_ID = re.compile(r"[0-9a-f]{32}")
 
 
 @contextmanager
 def run_scope(run_id: str) -> Iterator[None]:
     """Tag the current span, and every span started inside the block, with `run_id`.
 
-    The ID stays in this process: it is not sent to other services as baggage.
+    The ID stays in this process: it is not sent to other services as baggage. An ID that is
+    not a well-formed run ID tags nothing.
     """
+    if not _RUN_ID.fullmatch(run_id):
+        yield
+        return
     trace.get_current_span().set_attribute(RUN_ID_ATTRIBUTE, run_id)
     token = context.attach(context.set_value(_RUN_ID_KEY, run_id))
     try:
