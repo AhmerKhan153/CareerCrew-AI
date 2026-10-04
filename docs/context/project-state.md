@@ -3,8 +3,8 @@
 > Living file. Update it at the end of every task (`/update-state`). AI assistants read it first.
 
 **Last updated:** 2026-10-04
-**Current phase:** Phase 1 — Local foundation (3–8 Oct)
-**Next milestone:** repo on GitHub with green CI (P1-06); then Phase 2.
+**Current phase:** Phase 1 finished (4 Oct); Phase 2 — Agents, locally (9–15 Oct) is next
+**Next milestone:** a tailoring request runs as a resumable workflow with checkpoints (P2-01).
 
 ## Done
 
@@ -36,15 +36,15 @@
   Sidecars export to Aspire through `components/local/config.yaml`. Verified live: one trace of 14 spans,
   API → sidecar → RabbitMQ → sidecar → Worker → model. 162 tests.
 
-- **P1-06 Repo on GitHub with CI** (in progress, 4 Oct): local `main` now holds all of Phase 1 (fast-forwarded to
-  P1-05). Python pinned to 3.12 in `.python-version`; CI installs with `uv sync --locked`. Remote `origin` is
-  `https://github.com/AhmerKhan153/CareerCrew-AI` (private, empty until the first push). gitleaks over the whole
-  history: clean. Still to do by the developer: push, check the CI run, branch protection, Dependabot.
+- **P1-06 Repo on GitHub with CI** (4 Oct): `main` is on `https://github.com/AhmerKhan153/CareerCrew-AI` (private).
+  CI (`lint, types, tests` and `secret scan`) is green, as confirmed by the developer. Python is pinned to 3.12 in
+  `.python-version`; CI installs with `uv sync --locked`. Dependabot opened its first three pull requests
+  (`actions/checkout`, `astral-sh/setup-uv`, `gitleaks/gitleaks-action`). Branch protection is deferred.
 
 ## Next (stories in `docs/backlog.md`; run `/next`)
 
-1. P1-06 Repo on GitHub with CI (finish: push, green CI, GitHub settings).
-2. P2-01 Agent Framework workflow with checkpoints (after Phase 1).
+1. P2-01 Agent Framework workflow with checkpoints.
+2. P2-02 Reader agent and safety check.
 
 ## Open questions
 
@@ -52,7 +52,8 @@
   built on both (`packages/dapr`). Same ADR could record `keyPrefix: none` + `run:` keys on the shared store.
 - AGENTS.md §4 says prompts live in `packages/agents/prompts/`; they are in
   `packages/agents/src/careercrew_agents/prompts/` so they ship inside the package. Update the rule text?
-- The repo is private, so branch protection on `main` is not enforced on a free plan. Go public, or accept it?
+- Branch protection on `main` is deferred while the repo is private; add it when the repo goes public.
+- Three Dependabot pull requests (GitHub Actions major bumps) are open; update each branch, merge when green.
 - Commit `e70f388` carries a `Co-Authored-By` trailer from before the no-attribution rule; left as is on purpose.
 - `RunRequest.run_id` has no format in the contract; the Worker accepts any text as an ID (logs, state keys).
   Constrain it to 32 hex characters (a `schema_version` decision)?

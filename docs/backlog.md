@@ -69,13 +69,14 @@ whole trace visible.
 - **Refs:** blueprint `02-tech-ladder.md` (card 16)
 
 ### P1-06 · Repo on GitHub with CI
-- **Status:** in-progress
+- **Status:** done
 - **Story:** As the developer, every change is checked automatically, so bad code can't reach `main`.
 - **Acceptance criteria:**
-  - [ ] Repo pushed to GitHub (private for now, by the developer's choice on 4 Oct); CI workflow is green
-  - [ ] Branch protection on `main`: pull request + passing checks required
-        (GitHub enforces this on a private repository only with a paid plan; otherwise when the repo goes public)
-  - [ ] Dependabot is enabled and opens its first update pull request
+  - [x] Repo pushed to GitHub (private for now, by the developer's choice on 4 Oct); CI workflow is green
+  - [x] Dependabot is enabled and opens its first update pull request
+- **Deferred (developer's decision, 4 Oct):** branch protection on `main` (pull request + passing checks required).
+  GitHub enforces it on a private repository only with a paid plan; add it when the repository goes public.
+  Until then the rule is kept by habit: every change goes through a pull request (AGENTS.md §7).
 - **Refs:** `.github/workflows/ci.yml`, `.github/dependabot.yml`
 
 ---
