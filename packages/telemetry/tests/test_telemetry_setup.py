@@ -10,7 +10,7 @@ TRACEPARENT = f"00-{TRACE_ID}-b7ad6b7169203331-01"
 
 
 def _app(telemetry: Telemetry) -> FastAPI:
-    app = FastAPI()
+    app = FastAPI(telemetry=telemetry.fastapi_config())
 
     @app.get("/health")
     async def health() -> dict[str, str]:
@@ -20,7 +20,6 @@ def _app(telemetry: Telemetry) -> FastAPI:
     async def hello() -> dict[str, str]:
         return {"hello": "world"}
 
-    telemetry.instrument_app(app)
     return app
 
 
@@ -40,7 +39,7 @@ def test_is_on_when_an_endpoint_is_configured() -> None:
         telemetry.shutdown()
 
 
-def test_a_disabled_telemetry_instruments_nothing_and_shuts_down_quietly() -> None:
+def test_a_disabled_telemetry_traces_nothing_and_shuts_down_quietly() -> None:
     telemetry = Telemetry.disabled()
 
     client = TestClient(_app(telemetry))

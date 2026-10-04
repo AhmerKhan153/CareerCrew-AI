@@ -15,7 +15,41 @@ Add an entry every time something new breaks. Format: **Symptom → Cause → Fi
 | A run's saved state | `curl http://localhost:8000/runs/<run_id>`, or `docker exec dapr_redis redis-cli hgetall run:<run_id>` |
 | Is the Worker subscribed | Worker terminal: `app is subscribed to the following topics: [[runs]] through pubsub=jobs` |
 
+## How to find a run's trace
+
+1. Take the run ID from the `POST /runs` reply (or from a log line: every message names the run).
+2. Open `http://localhost:18888` → **Traces** → **Add filter** → `run_id` equals the ID. Pick the trace whose
+   first span is `careercrew-api: POST /runs`. Each `GET /runs/<run_id>` you made is a separate short trace.
+3. Read the waterfall top to bottom:
+
+   | Span | Service | What it tells you |
+   | --- | --- | --- |
+   | `POST /runs` | `careercrew-api` | The request; its children are the `queued` save and the publish |
+   | `/v1.0/publish/jobs/runs` | `api` (sidecar) | Dapr accepted the message for RabbitMQ |
+   | `pubsub/runs` | `worker` (sidecar) | Delivery to the Worker; the gap before it is time spent in the queue |
+   | `POST /runs` | `careercrew-worker` | The Worker handling the run, including state saves |
+   | `chat <model>` | `careercrew-worker` | The model call: duration, `gen_ai.usage.*` token counts, `error.type` |
+
+4. What a broken trace means:
+   - It ends at `/v1.0/publish/jobs/runs`: the Worker never received the run (see "A run stays `queued` forever").
+   - `pubsub/runs` appears several times: the Worker answered `RETRY` (see the retry entry below).
+   - `chat` is red: read `error.type` (`APITimeoutError`, `APIConnectionError`, ...) and see the model entries below.
+
+Only the spans of the two services carry `run_id`; the sidecars' spans are in the same trace but are not tagged.
+The Worker's spans appear up to five seconds after they end, and its `POST /runs` only when the run finishes.
+
 ## Known issues
+
+### No traces in the Aspire Dashboard
+
+- **Symptom:** runs succeed but **Traces** is empty, shows only the sidecars (`api`, `worker`), or shows the
+  services' spans without the sidecars' spans between them.
+- **Cause:** the services trace only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, and the sidecars only when
+  started with `--config components/local/config.yaml`. Both are done by `make api` and `make worker`; a
+  hand-written `dapr run` or `uvicorn` command skips them. Services started before P1-05 also need a restart.
+- **Fix:** restart with `make api` and `make worker`. Check the port: `ss -ltn | grep 4317` (the Compose
+  `aspire` service maps it to the dashboard's OTLP port).
+- **Prevention:** start services through the Makefile. Tests keep tracing off unless they ask for it.
 
 ### Slow builds or hot reload on the Windows drive
 

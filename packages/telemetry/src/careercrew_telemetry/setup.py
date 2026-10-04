@@ -1,13 +1,13 @@
 """Set up tracing for one service: where spans go and what is traced automatically."""
 
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass
+from typing import Any
 
 import httpx
-from fastapi import FastAPI
+from fastapi.telemetry import TelemetryConfig
 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
-from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from opentelemetry.sdk.resources import SERVICE_NAME, SERVICE_NAMESPACE, Resource
 from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
@@ -16,8 +16,11 @@ from opentelemetry.trace import NoOpTracerProvider, Tracer
 
 from careercrew_telemetry.run_scope import RunIdSpanProcessor
 
-# Probes and Dapr's own start-up calls would bury the runs in the dashboard.
-_UNTRACED_URLS = "/health$,/dapr/"
+
+def _is_untraced(scope: MutableMapping[str, Any]) -> bool:
+    """Probes and Dapr's own start-up calls would bury the runs in the dashboard."""
+    path = str(scope.get("path", ""))
+    return path == "/health" or path.startswith("/dapr/")
 
 
 @dataclass(frozen=True)
@@ -40,16 +43,22 @@ class Telemetry:
         provider = self._provider or NoOpTracerProvider()
         return provider.get_tracer(name)
 
-    def instrument_app(self, app: FastAPI) -> None:
-        """Start a server span for each request, continuing the caller's trace if it sent one."""
-        if self._provider is None:
-            return
-        FastAPIInstrumentor.instrument_app(
-            app,
-            tracer_provider=self._provider,
-            excluded_urls=_UNTRACED_URLS,
-            exclude_spans=["receive", "send"],
-        )
+    def fastapi_config(self) -> TelemetryConfig:
+        """Pass to `FastAPI(telemetry=...)`: one server span for each request, continuing the
+        caller's trace if it sent one.
+
+        FastAPI's own exporters, metrics and logs stay off. Its logs would record the input of
+        a failed validation, which is untrusted text.
+        """
+        return {
+            "tracer_provider": self._provider,
+            "tracing": self._provider is not None,
+            "metrics": False,
+            "logs": False,
+            "operation_spans": False,
+            "auto_configure": False,
+            "exclude": _is_untraced,
+        }
 
     def instrument_client(self, client: httpx.Client | httpx.AsyncClient) -> None:
         """Start a client span for each request and send the trace context with it."""

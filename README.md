@@ -76,6 +76,17 @@ on the API reads that state; an unknown run returns 404.
   a run's state it answers `RETRY` and Dapr delivers the run again (`components/local/resiliency.yaml`).
 - `make eval` runs the prompt evals against the live model (slow; not part of `make check`).
 
+### See a run's trace
+
+Open the Aspire Dashboard at http://localhost:18888 → **Traces**. Each run is one trace that starts at
+`careercrew-api: POST /runs` and goes through both Dapr sidecars to the Worker and its model call
+(`chat qwen3:4b`, with token counts). To find one run, add the filter `run_id` = the ID that `POST /runs` returned.
+
+- `packages/telemetry` sets up OpenTelemetry for both services. They trace when `OTEL_EXPORTER_OTLP_ENDPOINT`
+  is set; `make api` and `make worker` set it to `http://localhost:4317` unless your shell already has a value.
+- The sidecars send their own spans to the same place (`components/local/config.yaml`).
+- Spans hold IDs, names, timings and token counts. They never hold the posting or the result.
+
 ## Layout
 
 ```

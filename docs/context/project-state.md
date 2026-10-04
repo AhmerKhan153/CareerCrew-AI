@@ -4,7 +4,7 @@
 
 **Last updated:** 2026-10-04
 **Current phase:** Phase 1 — Local foundation (3–8 Oct)
-**Next milestone:** one trace in the Aspire Dashboard shows a run end to end (API → Dapr → Worker → model).
+**Next milestone:** repo on GitHub with green CI (P1-06); then Phase 2.
 
 ## Done
 
@@ -28,11 +28,17 @@
   `queued` first. Prompts are files in new `packages/agents`; `make eval` runs them against the live model.
   Start with `make worker`. Verified end to end through both sidecars. 125 tests, 3 evals.
 
+- **P1-05 One trace across the system** (4 Oct): new `packages/telemetry` (the only package that imports the
+  OpenTelemetry SDK). Each service gets its own tracer provider: FastAPI's built-in tracing for requests, httpx
+  instrumentation for calls to Dapr, `run_scope` to put `run_id` on every span, and a GenAI `chat <model>` span
+  around the model call (model, provider, token counts; never text). Sidecars export to Aspire through
+  `components/local/config.yaml`. Verified live: one trace of 14 spans, API → sidecar → RabbitMQ → sidecar →
+  Worker → model. 149 tests.
+
 ## Next (stories in `docs/backlog.md`; run `/next`)
 
-1. P1-05 One trace across the system.
-2. P1-06 Repo on GitHub with CI.
-3. P2-01 Agent Framework workflow with checkpoints (after Phase 1).
+1. P1-06 Repo on GitHub with CI.
+2. P2-01 Agent Framework workflow with checkpoints (after Phase 1).
 
 ## Open questions
 
@@ -40,7 +46,10 @@
   built on both (`packages/dapr`). Same ADR could record `keyPrefix: none` + `run:` keys on the shared store.
 - AGENTS.md §4 says prompts live in `packages/agents/prompts/`; they are in
   `packages/agents/src/careercrew_agents/prompts/` so they ship inside the package. Update the rule text?
-- `feat/p1-03-api-runs` and `feat/p1-04-worker-processes-run` (stacked on it) are not merged into `main`.
+- `feat/p1-03-api-runs`, `feat/p1-04-worker-processes-run` and `feat/p1-05-one-trace` (each stacked on the one
+  before) are not merged into `main`.
+- ADR for telemetry? App code imports `careercrew_telemetry` (not a port): OpenTelemetry is treated as
+  vendor-neutral, and FastAPI's built-in tracing is used instead of the separate instrumentation package.
 - `.venv` runs Python 3.14 but AGENTS.md says 3.12; pin with `.python-version`?
 
 ## Known issues
@@ -55,4 +64,6 @@
   repeats the task after the posting; the real defence is P2-02. Results are untrusted text.
 - Run state writes have no concurrency check (no ETag): two deliveries of the same run, or a publish that timed
   out after the broker accepted it, can leave the last writer's status. Acceptable for Phase 1.
-- The Worker emits no OpenTelemetry span or AG-UI event yet (P1-05, P2-07).
+- The Worker emits no AG-UI event yet (P2-07). Only traces are exported: no metrics or logs in Aspire yet.
+- The Dapr sidecars' spans do not carry `run_id`; find a run by the services' spans (runbook).
+- The model call's HTTP request has no span of its own (`httpx2` is not instrumented); the `chat` span covers it.

@@ -43,3 +43,12 @@ Say where the analogy breaks down; don't force it.
 | `openai.AsyncOpenAI` | `OpenAIClient` / `IChatClient` (Microsoft.Extensions.AI) | |
 | `importlib.resources` (prompt files in a package) | Embedded resources (`GetManifestResourceStream`) | |
 | `@dataclass(frozen=True)` | `record` (positional, immutable) | No validation; Pydantic is used where input is untrusted |
+| `packages/telemetry` (`setup_telemetry`) | The `ServiceDefaults` project and its `AddServiceDefaults()` | Returns an object passed to the app; nothing is registered globally |
+| `TracerProvider` / `Tracer` | `TracerProvider` / `ActivitySource` | |
+| `FastAPI(telemetry=...)` | `AddAspNetCoreInstrumentation()` | Built into FastAPI; configured per app, not in a container |
+| httpx instrumentation (`instrument_client`) | `AddHttpClientInstrumentation()` | Applied to one client object, not to every `HttpClient` |
+| `SpanProcessor.on_start` | `BaseProcessor<Activity>.OnStart` | |
+| OpenTelemetry context value (`run_scope`) | `AsyncLocal<T>` / `ILogger.BeginScope` | Follows the async call chain; not sent to other services (that would be `Baggage`) |
+| `@contextmanager` / `with` | `using` + `IDisposable` | One function: code before `yield` is set-up, after is `Dispose` |
+| `traceparent` header | The same header; `Activity.Current.Id` in W3C format | Dapr copies it through pub/sub |
+| Dapr `Configuration` YAML (`--config`) | No .NET equivalent | The sidecar's own settings (tracing); identical when using the .NET SDK |

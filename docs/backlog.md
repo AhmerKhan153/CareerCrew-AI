@@ -58,13 +58,14 @@ whole trace visible.
 - **Refs:** blueprint `02-tech-ladder.md` (cards 5, 11)
 
 ### P1-05 · One trace across the system
-- **Status:** in-progress
+- **Status:** done
 - **Story:** As the developer, I can see one request end to end, so I can debug anything.
 - **Acceptance criteria:**
-  - [ ] A shared `packages/telemetry` sets up OpenTelemetry for any service
-  - [ ] Trace context flows API → Dapr → Worker → model call; every span carries `run_id`
-  - [ ] One trace in the Aspire Dashboard shows the whole path for a single run
-  - [ ] Runbook updated with "how to find a run's trace"
+  - [x] A shared `packages/telemetry` sets up OpenTelemetry for any service
+  - [x] Trace context flows API → Dapr → Worker → model call; every span carries `run_id`
+        (every span the services create; the Dapr sidecars' own spans are in the same trace but cannot be tagged)
+  - [x] One trace in the Aspire Dashboard shows the whole path for a single run
+  - [x] Runbook updated with "how to find a run's trace"
 - **Refs:** blueprint `02-tech-ladder.md` (card 16)
 
 ### P1-06 · Repo on GitHub with CI

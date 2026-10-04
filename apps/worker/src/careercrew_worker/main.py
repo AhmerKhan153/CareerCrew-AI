@@ -117,21 +117,24 @@ def create_app(
     `settings` default to the process environment. So does `telemetry` with the real adapters;
     with fakes it defaults to off.
     """
+    title = "CareerCrew Worker"
     if model is None and run_states is None:
-        app = FastAPI(title="CareerCrew Worker", lifespan=_adapters_lifespan)
-        app.state.telemetry = telemetry or setup_telemetry(SERVICE_NAME)
+        telemetry = telemetry or setup_telemetry(SERVICE_NAME)
+        app = FastAPI(
+            title=title, lifespan=_adapters_lifespan, telemetry=telemetry.fastapi_config()
+        )
     elif model is None or run_states is None:
         raise ValueError("Pass both `model` and `run_states`, or neither")
     else:
-        app = FastAPI(title="CareerCrew Worker")
+        telemetry = telemetry or Telemetry.disabled()
+        app = FastAPI(title=title, telemetry=telemetry.fastapi_config())
         app.state.model = model
         app.state.run_states = run_states
-        app.state.telemetry = telemetry or Telemetry.disabled()
+    app.state.telemetry = telemetry
     app.state.settings = settings or load_settings()
     app.state.prompt = SummaryPrompt(
         system=load_prompt("placeholder_summary", version=1),
         reminder=load_prompt("placeholder_summary_reminder", version=1),
     )
     app.include_router(router)
-    app.state.telemetry.instrument_app(app)
     return app

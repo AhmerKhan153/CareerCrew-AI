@@ -118,17 +118,18 @@ def create_app(
 
     `telemetry` defaults to the process environment with the Dapr adapters, and to off with fakes.
     """
+    title = "CareerCrew API"
     if publisher is None and run_states is None:
-        app = FastAPI(title="CareerCrew API", lifespan=_dapr_lifespan)
-        app.state.telemetry = telemetry or setup_telemetry(SERVICE_NAME)
+        telemetry = telemetry or setup_telemetry(SERVICE_NAME)
+        app = FastAPI(title=title, lifespan=_dapr_lifespan, telemetry=telemetry.fastapi_config())
     elif publisher is None or run_states is None:
         raise ValueError("Pass both `publisher` and `run_states`, or neither")
     else:
-        app = FastAPI(title="CareerCrew API")
+        telemetry = telemetry or Telemetry.disabled()
+        app = FastAPI(title=title, telemetry=telemetry.fastapi_config())
         app.state.publisher = publisher
         app.state.run_states = run_states
-        app.state.telemetry = telemetry or Telemetry.disabled()
+    app.state.telemetry = telemetry
     app.add_middleware(BodySizeLimit, max_bytes=MAX_BODY_BYTES)
     app.include_router(router)
-    app.state.telemetry.instrument_app(app)
     return app

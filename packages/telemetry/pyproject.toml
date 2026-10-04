@@ -4,10 +4,9 @@ version = "0.1.0"
 description = "OpenTelemetry set-up shared by CareerCrew services; the only package that imports the SDK."
 requires-python = ">=3.12"
 dependencies = [
-  "fastapi>=0.115",
+  "fastapi>=0.142",   # the first line with built-in OpenTelemetry (`FastAPI(telemetry=...)`)
   "httpx>=0.27",
   "opentelemetry-exporter-otlp-proto-grpc>=1.27",
-  "opentelemetry-instrumentation-fastapi>=0.48b0",
   "opentelemetry-instrumentation-httpx>=0.48b0",
   "opentelemetry-sdk>=1.27",
 ]
