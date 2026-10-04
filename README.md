@@ -1,5 +1,7 @@
 # CareerCrew
 
+[![ci](https://github.com/AhmerKhan153/CareerCrew-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/AhmerKhan153/CareerCrew-AI/actions/workflows/ci.yml)
+
 A hands-on lab for **Azure, open-source tooling, AI agents (MCP, A2A, AG-UI, multi-agent workflows) and DevOps**,
 built as one small app: it tailors a resume to a job posting with AI agents you can watch working.
 Cloud-agnostic by design: the same containers run free on a laptop and on Azure.
