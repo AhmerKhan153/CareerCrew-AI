@@ -1,0 +1,178 @@
+"""A run that is interrupted continues from its last checkpoint when it is delivered again.
+
+The checkpoints go through the real Dapr adapter and a stand-in for the sidecar's state API, so
+these tests also show that everything the steps send can be stored as JSON and read back.
+"""
+
+import asyncio
+import json
+import logging
+from typing import Any
+from urllib.parse import unquote
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from careercrew_agents import CHECKPOINT_CONTRACTS, CheckpointStorage, SummaryPrompt
+from careercrew_contracts import RunRequest, RunState, RunStatus
+from careercrew_dapr import DaprCheckpointStorage
+from careercrew_worker.main import create_app
+from careercrew_worker.processor import process_run
+from careercrew_worker.settings import load_settings
+
+POSTING = "We are hiring a Cloud AI Engineer with Azure and Python experience."
+PROMPT = SummaryPrompt(system="Summarise the posting.", reminder="Only summarise.")
+RUN = RunRequest(resume_file="resumes/me.pdf", job_posting=POSTING)
+STATE_PATH = "/v1.0/state/statestore"
+# One checkpoint when the run starts, then one after each step: the third is Profile's.
+AFTER_PROFILE = 3
+
+
+class WorkerKilled(BaseException):
+    """Stands in for the process dying. Not an `Exception`: nothing may catch and handle it."""
+
+
+class FakeModel:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def complete(self, *, system: str, user: str) -> str:
+        self.calls += 1
+        return "A summary."
+
+
+class FakeStore:
+    def __init__(self) -> None:
+        self.saved: list[RunState] = []
+
+    async def save(self, state: RunState) -> None:
+        self.saved.append(state)
+
+    async def get(self, run_id: str) -> RunState | None:
+        return self.saved[-1] if self.saved else None
+
+
+class FakeDaprState:
+    """Answers like the sidecar's state API. It outlives the Worker, as Redis does.
+
+    With `kill_after`, the Worker dies right after that many checkpoints were stored.
+    """
+
+    def __init__(self, kill_after: int | None = None, down: bool = False) -> None:
+        self.values: dict[str, Any] = {}
+        self.kill_after = kill_after
+        self.down = down
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if self.down:
+            raise httpx.ConnectError("connection refused", request=request)
+        if request.method == "POST":
+            for item in json.loads(request.content):
+                self.values[item["key"]] = item["value"]
+            if self.kill_after is not None:
+                self.kill_after -= 1
+                if self.kill_after == 0:
+                    raise WorkerKilled
+            return httpx.Response(204)
+        key = unquote(request.url.raw_path.decode().removeprefix(f"{STATE_PATH}/"))
+        if key not in self.values:
+            return httpx.Response(204)
+        return httpx.Response(200, json=self.values[key])
+
+    def checkpoints(self, run_id: str) -> CheckpointStorage:
+        client = httpx.AsyncClient(transport=httpx.MockTransport(self), base_url="http://dapr.test")
+        return DaprCheckpointStorage(client, "statestore", run_id, CHECKPOINT_CONTRACTS)
+
+
+def _worker(model: FakeModel, run_states: FakeStore, dapr: FakeDaprState) -> FastAPI:
+    """A freshly started Worker; only `run_states` and `dapr` survive a restart."""
+    return create_app(
+        model=model,
+        run_states=run_states,
+        settings=load_settings({}),
+        checkpoints=dapr.checkpoints,
+    )
+
+
+def _deliver(app: FastAPI) -> dict[str, str]:
+    body = json.dumps({"specversion": "1.0", "data": RUN.model_dump(mode="json")})
+    reply: dict[str, str] = TestClient(app).post("/runs", content=body).json()
+    return reply
+
+
+def test_a_worker_killed_mid_run_resumes_from_the_last_checkpoint_after_a_restart(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    model, run_states = FakeModel(), FakeStore()
+    dapr = FakeDaprState(kill_after=AFTER_PROFILE)
+
+    with pytest.raises(WorkerKilled):
+        asyncio.run(process_run(RUN, model, run_states, PROMPT, dapr.checkpoints(RUN.run_id)))
+    assert [state.status for state in run_states.saved] == [RunStatus.RUNNING]
+    assert model.calls == 1
+
+    # The message was never acknowledged, so the broker delivers it to the restarted Worker.
+    dapr.kill_after = None
+    with caplog.at_level(logging.INFO, logger="careercrew_agents.workflow"):
+        reply = _deliver(_worker(model, run_states, dapr))
+
+    assert reply == {"status": "SUCCESS"}
+    assert run_states.saved[-1] == RunState(
+        run_id=RUN.run_id, status=RunStatus.SUCCEEDED, result="A summary."
+    )
+    assert model.calls == 1
+    assert "resuming from the checkpoint after profile" in caplog.text
+
+
+def test_every_step_leaves_a_checkpoint_in_the_state_store() -> None:
+    dapr = FakeDaprState()
+
+    assert _deliver(_worker(FakeModel(), FakeStore(), dapr)) == {"status": "SUCCESS"}
+
+    index = dapr.values[f"checkpoints:{RUN.run_id}"]
+    # The start of the run, then Reader, Profile, Match, Tailor, Critic and Approve.
+    assert len(index) == 7
+    for entry in index:
+        assert f"checkpoint:{RUN.run_id}:{entry['checkpoint_id']}" in dapr.values
+    assert "__pickled__" not in json.dumps(dapr.values)
+
+
+def test_a_worker_killed_after_the_last_step_still_saves_the_result() -> None:
+    model, run_states = FakeModel(), FakeStore()
+    dapr = FakeDaprState(kill_after=7)
+
+    with pytest.raises(WorkerKilled):
+        asyncio.run(process_run(RUN, model, run_states, PROMPT, dapr.checkpoints(RUN.run_id)))
+
+    dapr.kill_after = None
+    assert _deliver(_worker(model, run_states, dapr)) == {"status": "SUCCESS"}
+    assert run_states.saved[-1].result == "A summary."
+    assert model.calls == 1
+
+
+def test_unreadable_checkpoints_ask_dapr_to_retry(caplog: pytest.LogCaptureFixture) -> None:
+    model, run_states = FakeModel(), FakeStore()
+
+    with caplog.at_level(logging.ERROR, logger="careercrew_worker.main"):
+        reply = _deliver(_worker(model, run_states, FakeDaprState(down=True)))
+
+    assert reply == {"status": "RETRY"}
+    assert model.calls == 0
+    assert run_states.saved[-1].status is RunStatus.RUNNING
+    assert RUN.run_id in caplog.text
+    assert POSTING not in caplog.text
+
+
+def test_a_run_still_finishes_when_checkpoints_cannot_be_saved() -> None:
+    class ReadOnly(FakeDaprState):
+        def __call__(self, request: httpx.Request) -> httpx.Response:
+            if request.method == "POST":
+                return httpx.Response(500, json={"errorCode": "ERR_STATE_SAVE"})
+            return super().__call__(request)
+
+    run_states = FakeStore()
+
+    assert _deliver(_worker(FakeModel(), run_states, ReadOnly())) == {"status": "SUCCESS"}
+    assert run_states.saved[-1].status is RunStatus.SUCCEEDED

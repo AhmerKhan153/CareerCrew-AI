@@ -2,16 +2,22 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import APIRouter, FastAPI, Request
 from pydantic import BaseModel, ValidationError
 
-from careercrew_agents import load_prompt
+from careercrew_agents import (
+    CHECKPOINT_CONTRACTS,
+    CheckpointError,
+    CheckpointStorage,
+    in_memory_checkpoints,
+    load_prompt,
+)
 from careercrew_contracts import RunRequest, RunState, RunStatus
-from careercrew_dapr import DaprRunStateStore
+from careercrew_dapr import DaprCheckpointStorage, DaprRunStateStore
 from careercrew_ports import ChatModel, RunStateError, RunStateStore
 from careercrew_telemetry import Telemetry, run_scope, setup_telemetry
 from careercrew_worker.model import open_chat_model
@@ -23,6 +29,9 @@ router = APIRouter()
 
 RUNS_ROUTE = "/runs"
 SERVICE_NAME = "careercrew-worker"
+
+# Gives a run its own checkpoint store, so one run can never resume from another's checkpoint.
+CheckpointsForRun = Callable[[str], CheckpointStorage]
 
 # How the app tells Dapr what to do with a delivered message.
 SUCCESS = {"status": "SUCCESS"}
@@ -58,11 +67,26 @@ async def handle_run(request: Request) -> dict[str, str]:
         return DROP
 
     state = request.app.state
+    telemetry: Telemetry = state.telemetry
     with run_scope(delivery.data.run_id):
         try:
-            await process_run(delivery.data, state.model, state.run_states, state.prompt)
+            await process_run(
+                delivery.data,
+                state.model,
+                state.run_states,
+                state.prompt,
+                state.checkpoints(delivery.data.run_id),
+                telemetry.tracer("careercrew_worker.workflow"),
+            )
         except RunStateError:
             logger.exception("Could not save run %s; asking Dapr to retry", delivery.data.run_id)
+            return RETRY
+        except CheckpointError as exc:
+            logger.error(
+                "Could not read the checkpoints of run %s; asking Dapr to retry: %s",
+                delivery.data.run_id,
+                exc,
+            )
             return RETRY
         except Exception as exc:
             # A bug, not an outage: retrying would fail the same way. Only the type is logged,
@@ -101,6 +125,9 @@ async def _adapters_lifespan(app: FastAPI) -> AsyncIterator[None]:
         ):
             telemetry.instrument_client(dapr)
             app.state.run_states = DaprRunStateStore(dapr, settings.statestore)
+            app.state.checkpoints = lambda run_id: DaprCheckpointStorage(
+                dapr, settings.statestore, run_id, CHECKPOINT_CONTRACTS
+            )
             app.state.model = model
             yield
     finally:
@@ -112,11 +139,13 @@ def create_app(
     run_states: RunStateStore | None = None,
     settings: Settings | None = None,
     telemetry: Telemetry | None = None,
+    checkpoints: CheckpointsForRun | None = None,
 ) -> FastAPI:
     """Build the app. Pass both fakes in tests; otherwise the real adapters are used.
 
     `settings` default to the process environment. So does `telemetry` with the real adapters;
-    with fakes it defaults to off.
+    with fakes it defaults to off. `checkpoints` is used with the fakes only and defaults to
+    checkpoints kept in memory, which are gone when the run ends.
     """
     title = "CareerCrew Worker"
     if model is None and run_states is None:
@@ -131,6 +160,7 @@ def create_app(
         app = FastAPI(title=title, telemetry=telemetry.fastapi_config())
         app.state.model = model
         app.state.run_states = run_states
+        app.state.checkpoints = checkpoints or (lambda _run_id: in_memory_checkpoints())
     app.state.telemetry = telemetry
     app.state.settings = settings or load_settings()
     app.state.prompt = SummaryPrompt(
