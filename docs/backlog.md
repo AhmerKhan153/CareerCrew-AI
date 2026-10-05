@@ -86,7 +86,7 @@ whole trace visible.
 **Phase goal:** all four features work locally on free models, with the live view.
 
 ### P2-01 · Agent Framework workflow with checkpoints
-- **Status:** todo
+- **Status:** in-progress
 - **Story:** As the system, I run a tailoring request as a resumable workflow.
 - **Acceptance criteria:**
   - [ ] Workflow skeleton: Reader → Profile → Match → Tailor ⇄ Critic → Approve (steps can be stubs)

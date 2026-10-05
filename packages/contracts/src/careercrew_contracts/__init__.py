@@ -1,21 +1,29 @@
 """Typed contracts shared by every CareerCrew service and workflow step."""
 
 from careercrew_contracts.models import (
+    CriticVerdict,
     Importance,
     JobRequirement,
     JobRequirements,
+    MatchReport,
+    ResumeProfile,
     RunAccepted,
     RunRequest,
     RunState,
     RunStatus,
+    TailorDraft,
 )
 
 __all__ = [
+    "CriticVerdict",
     "Importance",
     "JobRequirement",
     "JobRequirements",
+    "MatchReport",
+    "ResumeProfile",
     "RunAccepted",
     "RunRequest",
     "RunState",
     "RunStatus",
+    "TailorDraft",
 ]

@@ -3,7 +3,9 @@ name = "careercrew-agents"
 version = "0.1.0"
 description = "CareerCrew agent prompts (versioned files) and, from Phase 2, the agents themselves."
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "agent-framework-core>=1.13",
+]
 
 [build-system]
 requires = ["hatchling"]
