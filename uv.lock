@@ -182,10 +182,18 @@ version = "0.1.0"
 source = { editable = "packages/agents" }
 dependencies = [
     { name = "agent-framework-core" },
+    { name = "careercrew-contracts" },
+    { name = "careercrew-ports" },
+    { name = "careercrew-telemetry" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "agent-framework-core", specifier = ">=1.13" }]
+requires-dist = [
+    { name = "agent-framework-core", specifier = ">=1.13" },
+    { name = "careercrew-contracts", editable = "packages/contracts" },
+    { name = "careercrew-ports", editable = "packages/ports" },
+    { name = "careercrew-telemetry", editable = "packages/telemetry" },
+]
 
 [[package]]
 name = "careercrew-api"

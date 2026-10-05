@@ -1,9 +1,43 @@
-"""Agent prompts, kept as versioned files in `prompts/` (AGENTS.md §4), and how to load them."""
+"""The tailoring workflow and its steps, and the agent prompts: versioned files in `prompts/`."""
 
 import re
 from importlib import resources
 
-__all__ = ["load_prompt"]
+from agent_framework import CheckpointStorage
+
+from careercrew_agents.steps import (
+    MAX_POSTING_CHARS,
+    MAX_ROUNDS,
+    CriticStep,
+    Steps,
+    SummaryPrompt,
+    default_steps,
+)
+from careercrew_agents.workflow import (
+    CHECKPOINT_CONTRACTS,
+    WORKFLOW_NAME,
+    CheckpointError,
+    build_workflow,
+    in_memory_checkpoints,
+    run_tailoring,
+)
+
+__all__ = [
+    "CHECKPOINT_CONTRACTS",
+    "MAX_POSTING_CHARS",
+    "MAX_ROUNDS",
+    "WORKFLOW_NAME",
+    "CheckpointError",
+    "CheckpointStorage",
+    "CriticStep",
+    "Steps",
+    "SummaryPrompt",
+    "build_workflow",
+    "default_steps",
+    "in_memory_checkpoints",
+    "load_prompt",
+    "run_tailoring",
+]
 
 _NAME = re.compile(r"[a-z0-9_]+")
 
