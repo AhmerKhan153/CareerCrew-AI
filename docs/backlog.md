@@ -86,14 +86,13 @@ whole trace visible.
 **Phase goal:** all four features work locally on free models, with the live view.
 
 ### P2-01 · Agent Framework workflow with checkpoints
-- **Status:** in-progress
+- **Status:** done
 - **Story:** As the system, I run a tailoring request as a resumable workflow.
 - **Acceptance criteria:**
   - [x] Workflow skeleton: Reader → Profile → Match → Tailor ⇄ Critic → Approve (steps can be stubs)
-  - [ ] Checkpoints saved to the Dapr `statestore`
-        (built and tested against a stand-in for the sidecar's state API; not yet seen in the real Redis,
-        because Docker was not running: follow "How to see a run resume from a checkpoint" in the runbook)
-  - [x] Killing the Worker mid-run and restarting resumes from the last checkpoint (test)
+  - [x] Checkpoints saved to the Dapr `statestore` (seen in the local Redis on 6 Oct: seven per run)
+  - [x] Killing the Worker mid-run and restarting resumes from the last checkpoint (test; also done live on
+        6 Oct, see the runbook)
 - **Refs:** ADR-0007; blueprint `01-how-it-works.md` (part 3)
 
 ### P2-02 · Reader agent and safety check

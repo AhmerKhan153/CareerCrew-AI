@@ -238,6 +238,24 @@ def test_default_app_wires_the_adapters_from_the_environment(
     assert model.base_url == "http://model.test/v1/"
 
 
+def test_the_default_app_prints_info_lines_from_its_own_packages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+    names = ("careercrew_agents", "careercrew_dapr", "careercrew_worker")
+    for name in names:
+        monkeypatch.setattr(logging.getLogger(name), "handlers", [])
+        monkeypatch.setattr(logging.getLogger(name), "level", logging.NOTSET)
+
+    for _ in range(2):  # a second start-up must not print every line twice
+        with TestClient(create_app(settings=load_settings({}))):
+            pass
+
+    for name in names:
+        assert logging.getLogger(f"{name}.workflow").isEnabledFor(logging.INFO)
+        assert len(logging.getLogger(name).handlers) == 1
+
+
 def test_passing_only_one_dependency_is_a_mistake() -> None:
     with pytest.raises(ValueError, match="both"):
         create_app(model=FakeModel())

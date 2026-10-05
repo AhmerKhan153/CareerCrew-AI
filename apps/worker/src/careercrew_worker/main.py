@@ -30,6 +30,9 @@ router = APIRouter()
 RUNS_ROUTE = "/runs"
 SERVICE_NAME = "careercrew-worker"
 
+# The packages whose INFO lines the Worker prints (a run resuming, a repeated delivery skipped).
+_LOGGED_PACKAGES = ("careercrew_agents", "careercrew_dapr", "careercrew_worker")
+
 # Gives a run its own checkpoint store, so one run can never resume from another's checkpoint.
 CheckpointsForRun = Callable[[str], CheckpointStorage]
 
@@ -108,10 +111,26 @@ async def _mark_failed(run_id: str, run_states: RunStateStore) -> None:
         logger.exception("Could not mark run %s as failed", run_id)
 
 
+def _show_info_logs() -> None:
+    """Print the app's INFO lines next to uvicorn's own.
+
+    Uvicorn sets up only its own loggers, so Python would drop everything below WARNING.
+    Safe to call again: a logger that already has a handler is left alone.
+    """
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s: %(message)s"))
+    for name in _LOGGED_PACKAGES:
+        package_logger = logging.getLogger(name)
+        if not package_logger.handlers:
+            package_logger.addHandler(handler)
+        package_logger.setLevel(logging.INFO)
+
+
 @asynccontextmanager
 async def _adapters_lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings: Settings = app.state.settings
     telemetry: Telemetry = app.state.telemetry
+    _show_info_logs()
     try:
         async with (
             httpx.AsyncClient(base_url=settings.dapr_base_url, timeout=10.0) as dapr,

@@ -43,16 +43,19 @@ The Worker's spans appear up to five seconds after they end, and its `POST /runs
 
 ## How to see a run resume from a checkpoint
 
-1. Start `make api` and `make worker`, post a run, and wait for the Worker to log the model call
-   (the `reader` step takes a minute or more on a CPU).
-2. Checkpoints are written between steps. To stop the Worker between two steps and not inside the model call,
-   wait until `redis-cli -h localhost keys 'checkpoint:<run_id>:*'` (or `docker exec dapr_redis redis-cli ...`)
-   lists two keys, then press Ctrl-C in the Worker terminal. Stopping it earlier is fine too: the Worker then
-   logs `resuming from the checkpoint at the first step` and the Reader runs again.
-3. Start `make worker` again. RabbitMQ delivers the unacknowledged run; the Worker logs
-   `Run <id>: resuming from the checkpoint after <step>` and the run ends `succeeded`.
-4. In the trace, the second `POST /runs` of `careercrew-worker` has `step` spans only for the steps that had not
-   finished, and no second `chat` span when the Reader had.
+1. Start `make api` and `make worker`, post a run, and note its run ID.
+2. While the Reader's model call is running (a minute or more on a CPU), press Ctrl-C in the Worker terminal.
+3. Start `make worker` again. RabbitMQ delivers the unacknowledged run and the Worker prints
+   `INFO: careercrew_agents.workflow: Run <id>: resuming from the checkpoint at the first step`.
+   The Reader runs again, because it had not finished, and the run ends `succeeded`.
+4. To see a finished step being skipped, the Worker must stop after the Reader's checkpoint. The other steps
+   are stubs that take milliseconds, so this cannot be timed by hand. Watch the index and kill the process:
+   `docker exec dapr_redis redis-cli hget 'checkpoints:<run_id>' data` shows one entry while the Reader runs;
+   stop the Worker (`kill -9` of the `uvicorn` process) as soon as it shows two. After the restart the Worker
+   prints `resuming from the checkpoint after reader` and the run finishes in seconds with no model call.
+   (Verified on 6 Oct: 12 seconds from `make worker` to `succeeded`, against 30 to 370 seconds for the Reader.)
+5. In the trace, the second `POST /runs` of `careercrew-worker` has `step` spans only for the steps that had not
+   finished, and no `chat` span when the Reader had.
 
 Keys in the state store: `run:<id>` (run state), `checkpoints:<id>` (the index: one
 `{checkpoint_id, workflow_name}` entry per checkpoint, oldest first) and `checkpoint:<id>:<checkpoint_id>`
