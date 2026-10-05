@@ -28,6 +28,7 @@ Add an entry every time something new breaks. Format: **Symptom → Cause → Fi
    | `/v1.0/publish/jobs/runs` | `api` (sidecar) | Dapr accepted the message for RabbitMQ |
    | `pubsub/runs` | `worker` (sidecar) | Delivery to the Worker; the gap before it is time spent in the queue |
    | `POST /runs` | `careercrew-worker` | The Worker handling the run, including state saves |
+   | `step <name>` | `careercrew-worker` | One workflow step (`reader`, `profile`, `match`, `tailor`, `critic`, `approve`) |
    | `chat <model>` | `careercrew-worker` | The model call: duration, `gen_ai.usage.*` token counts, `error.type` |
 
 4. What a broken trace means:
@@ -40,7 +41,43 @@ removed before export, so use the service logs for the detail of an error.
 Only the spans of the two services carry `run_id`; the sidecars' spans are in the same trace but are not tagged.
 The Worker's spans appear up to five seconds after they end, and its `POST /runs` only when the run finishes.
 
+## How to see a run resume from a checkpoint
+
+1. Start `make api` and `make worker`, post a run, and wait for the Worker to log the model call
+   (the `reader` step takes a minute or more on a CPU).
+2. Checkpoints are written between steps. To stop the Worker between two steps and not inside the model call,
+   wait until `redis-cli -h localhost keys 'checkpoint:<run_id>:*'` (or `docker exec dapr_redis redis-cli ...`)
+   lists two keys, then press Ctrl-C in the Worker terminal. Stopping it earlier is fine too: the run then
+   starts the Reader again.
+3. Start `make worker` again. RabbitMQ delivers the unacknowledged run; the Worker logs
+   `Run <id>: resuming from the checkpoint after <step>` and the run ends `succeeded`.
+4. In the trace, the second `POST /runs` of `careercrew-worker` has `step` spans only for the steps that had not
+   finished, and no second `chat` span when the Reader had.
+
+Keys in the state store: `run:<id>` (run state), `checkpoints:<id>` (the ordered list of checkpoint IDs) and
+`checkpoint:<id>:<checkpoint_id>` (one per step, plain JSON). See ADR-0007.
+
 ## Known issues
+
+### A restarted run starts from the first step again
+
+- **Symptom:** after a Worker restart the run calls the model again; the log has no `resuming from the checkpoint`.
+- **Cause:** one of three. The Worker stopped before the Reader finished, so the only checkpoint is the start of
+  the run. Or the log says `its checkpoint is from another workflow`: a step class was renamed or moved, or the
+  wiring changed, since the checkpoint was saved. Or the log has `Failed to create checkpoint`: the state store
+  was unreachable, or a step sent a value that is not JSON or a contract in `CHECKPOINT_CONTRACTS`.
+- **Fix:** none needed for the first two; the run completes. For the third, bring the state store back or add
+  the contract to `CHECKPOINT_CONTRACTS` in `packages/agents/.../workflow.py`.
+- **Prevention:** every message between steps is a contract in that list; step state is plain JSON.
+
+### The Worker logs `Could not read the checkpoints of run`
+
+- **Symptom:** the Worker repeats `Could not read the checkpoints of run <id>; asking Dapr to retry`.
+- **Cause:** the state store is unreachable, or a stored checkpoint is `not valid` (edited by hand, or written
+  by a version whose contracts have since changed shape).
+- **Fix:** bring the state store back. For an invalid checkpoint, delete the run's index so it starts again:
+  `redis-cli del 'checkpoints:<run_id>'`.
+- **Prevention:** bump `schema_version` when a contract changes (AGENTS.md §3).
 
 ### No traces in the Aspire Dashboard
 

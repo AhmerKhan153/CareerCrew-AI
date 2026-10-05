@@ -89,9 +89,12 @@ whole trace visible.
 - **Status:** in-progress
 - **Story:** As the system, I run a tailoring request as a resumable workflow.
 - **Acceptance criteria:**
-  - [ ] Workflow skeleton: Reader → Profile → Match → Tailor ⇄ Critic → Approve (steps can be stubs)
+  - [x] Workflow skeleton: Reader → Profile → Match → Tailor ⇄ Critic → Approve (steps can be stubs)
   - [ ] Checkpoints saved to the Dapr `statestore`
-  - [ ] Killing the Worker mid-run and restarting resumes from the last checkpoint (test)
+        (built and tested against a stand-in for the sidecar's state API; not yet seen in the real Redis,
+        because Docker was not running: follow "How to see a run resume from a checkpoint" in the runbook)
+  - [x] Killing the Worker mid-run and restarting resumes from the last checkpoint (test)
+- **Refs:** ADR-0007; blueprint `01-how-it-works.md` (part 3)
 
 ### P2-02 · Reader agent and safety check
 - **Status:** todo
