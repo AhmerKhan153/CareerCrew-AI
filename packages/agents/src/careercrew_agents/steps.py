@@ -106,7 +106,7 @@ class ProfileStep(_Step):
         self, requirements: JobRequirements, ctx: WorkflowContext[ResumeProfile]
     ) -> None:
         with self._span():
-            resume_file = str(ctx.get_state(RESUME_FILE_KEY))
+            resume_file = _text_state(ctx.get_state(RESUME_FILE_KEY), RESUME_FILE_KEY)
             await ctx.send_message(
                 ResumeProfile(run_id=requirements.run_id, resume_file=resume_file)
             )
@@ -169,7 +169,7 @@ class ApproveStep(_Step):
     @handler
     async def approve(self, verdict: CriticVerdict, ctx: WorkflowContext[Never, str]) -> None:
         with self._span():
-            result = str(ctx.get_state(SUMMARY_KEY))
+            result = _text_state(ctx.get_state(SUMMARY_KEY), SUMMARY_KEY)
             ctx.set_state(RESULT_KEY, result)
             await ctx.yield_output(result)
 
@@ -200,6 +200,13 @@ def default_steps(model: ChatModel, prompt: SummaryPrompt, tracer: Tracer | None
         critic=CriticStep(tracer=tracer),
         approve=ApproveStep(tracer),
     )
+
+
+def _text_state(value: object, key: str) -> str:
+    """A value an earlier step left in the workflow state; a missing one is a bug, not `"None"`."""
+    if not isinstance(value, str):
+        raise RuntimeError(f"The workflow state has no text under {key!r}")
+    return value
 
 
 def _as_user_message(job_posting: str, reminder: str) -> str:

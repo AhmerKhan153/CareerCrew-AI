@@ -13,7 +13,6 @@ from agent_framework import (
 from careercrew_agents import (
     MAX_ROUNDS,
     WORKFLOW_NAME,
-    CheckpointError,
     CriticStep,
     Steps,
     SummaryPrompt,
@@ -21,7 +20,7 @@ from careercrew_agents import (
     run_tailoring,
 )
 from careercrew_contracts import RunRequest
-from careercrew_ports import ChatModelError
+from careercrew_ports import ChatModelError, CheckpointStoreError
 from careercrew_telemetry import RUN_ID_ATTRIBUTE, Tracer, run_scope
 from careercrew_telemetry.testing import in_memory_telemetry
 
@@ -66,9 +65,20 @@ class KilledAfter(InMemoryCheckpointStorage):
 AFTER_PROFILE = 3
 
 
-class BrokenCheckpoints(InMemoryCheckpointStorage):
+class StoreDownError(WorkflowCheckpointException, CheckpointStoreError):
+    """What an adapter raises for an outage: both the framework's error and the port's."""
+
+
+class UnreachableCheckpoints(InMemoryCheckpointStorage):
     async def get_latest(self, *, workflow_name: str) -> WorkflowCheckpoint | None:
-        raise WorkflowCheckpointException("Could not reach Dapr: ConnectError")
+        raise StoreDownError("Could not reach Dapr: ConnectError")
+
+
+class InvalidCheckpoints(InMemoryCheckpointStorage):
+    """Its latest checkpoint cannot be read, as after a contract changed shape."""
+
+    async def get_latest(self, *, workflow_name: str) -> WorkflowCheckpoint | None:
+        raise WorkflowCheckpointException("A checkpoint saved for run x is not valid")
 
 
 def _steps(model: FakeModel, tracer: Tracer | None = None, **replaced: Executor) -> Steps:
@@ -173,13 +183,80 @@ def test_a_model_failure_is_passed_on_and_can_be_tried_again() -> None:
     assert working.calls == 1
 
 
-def test_unreadable_checkpoints_raise_a_checkpoint_error() -> None:
+def test_an_unreachable_checkpoint_store_is_passed_on_before_any_step_runs() -> None:
     model = FakeModel()
 
-    with pytest.raises(CheckpointError, match="ConnectError"):
-        asyncio.run(run_tailoring(RUN, _steps(model), BrokenCheckpoints()))
+    with pytest.raises(CheckpointStoreError, match="ConnectError"):
+        asyncio.run(run_tailoring(RUN, _steps(model), UnreachableCheckpoints()))
 
     assert model.calls == 0
+
+
+def test_a_checkpoint_that_cannot_be_read_starts_the_run_again(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    model = FakeModel()
+
+    with caplog.at_level(logging.WARNING, logger="careercrew_agents.workflow"):
+        result = asyncio.run(run_tailoring(RUN, _steps(model), InvalidCheckpoints()))
+
+    assert result == "A summary."
+    assert model.calls == 1
+    assert "starting again" in caplog.text
+
+
+def test_a_run_killed_before_the_reader_finished_resumes_at_the_first_step(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    model = FakeModel()
+    checkpoints = KilledAfter(saves=1)
+    with pytest.raises(WorkerKilled):
+        asyncio.run(run_tailoring(RUN, _steps(model), checkpoints))
+    assert model.calls == 0
+
+    with caplog.at_level(logging.INFO, logger="careercrew_agents.workflow"):
+        assert asyncio.run(run_tailoring(RUN, _steps(model), checkpoints)) == "A summary."
+
+    assert model.calls == 1
+    assert "resuming from the checkpoint at the first step" in caplog.text
+
+
+def test_a_run_killed_inside_the_tailor_critic_loop_resumes_in_the_same_round() -> None:
+    telemetry, spans = in_memory_telemetry()
+    tracer = telemetry.tracer("test")
+    model = FakeModel()
+
+    def steps() -> Steps:
+        return _steps(model, tracer, critic=CriticStep(approve_from_round=3, tracer=tracer))
+
+    # Start, Reader, Profile, Match, Tailor (round 1), Critic (rejects), Tailor (round 2).
+    checkpoints = KilledAfter(saves=7)
+    with pytest.raises(WorkerKilled):
+        asyncio.run(run_tailoring(RUN, steps(), checkpoints))
+    spans.clear()
+
+    assert asyncio.run(run_tailoring(RUN, steps(), checkpoints)) == "A summary."
+
+    assert model.calls == 1
+    assert [span.name for span in spans.get_finished_spans()] == [
+        "step critic",
+        "step tailor",
+        "step critic",
+        "step approve",
+    ]
+
+
+def test_a_step_that_finds_its_state_missing_fails_instead_of_inventing_a_result() -> None:
+    checkpoints = KilledAfter(saves=AFTER_PROFILE)
+    with pytest.raises(WorkerKilled):
+        asyncio.run(run_tailoring(RUN, _steps(FakeModel()), checkpoints))
+    latest = asyncio.run(checkpoints.get_latest(workflow_name=WORKFLOW_NAME))
+    assert latest is not None
+    del latest.state["summary"]
+    asyncio.run(checkpoints.save(latest))
+
+    with pytest.raises(RuntimeError, match="summary"):
+        asyncio.run(run_tailoring(RUN, _steps(FakeModel()), checkpoints))
 
 
 def test_a_checkpoint_from_a_different_workflow_shape_is_not_resumed() -> None:

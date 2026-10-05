@@ -19,12 +19,15 @@ untrusted job posting.
    `{"__contract__": name, "value": ...}` and validated again when read; only the classes listed in
    `CHECKPOINT_CONTRACTS` can come back. Any other value is refused when saving. Nothing is pickled.
 3. One storage object per run. Keys: `checkpoint:<run_id>:<checkpoint_id>` for each checkpoint and
-   `checkpoints:<run_id>` for the run's index, a list of checkpoint IDs in save order. A state store cannot
-   list keys, so "the latest checkpoint" is the last entry of the index.
+   `checkpoints:<run_id>` for the run's index: one `{checkpoint_id, workflow_name}` entry per checkpoint, in
+   save order. A state store cannot list keys, so "the latest checkpoint" is the last entry of the index.
+   The checkpoint is written before the index names it; an entry whose checkpoint is gone is skipped.
 4. Agent Framework is the workflow engine, not a provider SDK: `packages/agents` (steps and wiring) and
    `packages/dapr` (the store) import it. Apps reach it through `careercrew_agents`.
-5. The Worker resumes from the latest checkpoint when a run is delivered again. A checkpoint made by a
-   different workflow shape is ignored and the run starts again.
+5. The Worker resumes from the latest checkpoint when a run is delivered again. A checkpoint that is not
+   valid (a contract changed shape), or was made by a different workflow shape, is ignored with a warning and
+   the run starts again. Only an unreachable store (`CheckpointStoreError`, in `packages/ports`) makes the
+   Worker answer `RETRY`: a checkpoint that can never be read must not block the queue.
 6. The skeleton runs Reader and Profile one after the other; the blueprint draws them in parallel. Fan out
    when the Profile step does real work (P2-03).
 
@@ -47,7 +50,10 @@ untrusted job posting.
   `Failed to create checkpoint` and carries on), so that run cannot resume.
 - Cost: the index is read and rewritten on every save with no concurrency check. Two Workers on the same run
   can lose an index entry; same limit as run state (no ETag yet).
-- Cost: checkpoints and the index are never deleted. Add a TTL on the keys or a clean-up step later.
+- Cost: checkpoints and the index are never deleted, and the first checkpoint of a run holds the whole
+  `RunRequest` (a posting of up to 5 MB). Add a TTL on the keys or a clean-up step later.
+- Cost: JSON keeps values, not Python types: a `StrEnum` in step state comes back as plain text. Put typed
+  values in a contract.
 - Cost: renaming or moving a step class, or changing the wiring, makes older checkpoints unusable: those runs
   start again from the first step. Pending approvals (P2-08) will need a migration story.
 - Cost: human-in-the-loop checkpoints (pending requests) are refused for now; P2-08 extends the codec.

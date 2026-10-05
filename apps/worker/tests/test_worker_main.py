@@ -6,7 +6,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from careercrew_contracts import RunRequest, RunState, RunStatus
-from careercrew_dapr import DaprCheckpointStorage, DaprRunStateStore
+from careercrew_dapr import DaprRunStateStore
+from careercrew_dapr.checkpoints import DaprCheckpointStorage
 from careercrew_ports import ChatModel, RunStateError, RunStateStore
 from careercrew_worker.main import create_app
 from careercrew_worker.model import OpenAIChatModel

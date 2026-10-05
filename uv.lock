@@ -189,7 +189,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "agent-framework-core", specifier = ">=1.13" },
+    { name = "agent-framework-core", specifier = ">=1.20,<2" },
     { name = "careercrew-contracts", editable = "packages/contracts" },
     { name = "careercrew-ports", editable = "packages/ports" },
     { name = "careercrew-telemetry", editable = "packages/telemetry" },
@@ -245,7 +245,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "agent-framework-core", specifier = ">=1.13" },
+    { name = "agent-framework-core", specifier = ">=1.20,<2" },
     { name = "careercrew-contracts", editable = "packages/contracts" },
     { name = "careercrew-ports", editable = "packages/ports" },
     { name = "httpx", specifier = ">=0.27" },

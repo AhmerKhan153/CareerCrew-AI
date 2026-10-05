@@ -11,14 +11,14 @@ from pydantic import BaseModel, ValidationError
 
 from careercrew_agents import (
     CHECKPOINT_CONTRACTS,
-    CheckpointError,
     CheckpointStorage,
     in_memory_checkpoints,
     load_prompt,
 )
 from careercrew_contracts import RunRequest, RunState, RunStatus
-from careercrew_dapr import DaprCheckpointStorage, DaprRunStateStore
-from careercrew_ports import ChatModel, RunStateError, RunStateStore
+from careercrew_dapr import DaprRunStateStore
+from careercrew_dapr.checkpoints import DaprCheckpointStorage
+from careercrew_ports import ChatModel, CheckpointStoreError, RunStateError, RunStateStore
 from careercrew_telemetry import Telemetry, run_scope, setup_telemetry
 from careercrew_worker.model import open_chat_model
 from careercrew_worker.processor import SummaryPrompt, process_run
@@ -81,9 +81,9 @@ async def handle_run(request: Request) -> dict[str, str]:
         except RunStateError:
             logger.exception("Could not save run %s; asking Dapr to retry", delivery.data.run_id)
             return RETRY
-        except CheckpointError as exc:
+        except CheckpointStoreError as exc:
             logger.error(
-                "Could not read the checkpoints of run %s; asking Dapr to retry: %s",
+                "Could not reach the checkpoints of run %s; asking Dapr to retry: %s",
                 delivery.data.run_id,
                 exc,
             )

@@ -47,37 +47,41 @@ The Worker's spans appear up to five seconds after they end, and its `POST /runs
    (the `reader` step takes a minute or more on a CPU).
 2. Checkpoints are written between steps. To stop the Worker between two steps and not inside the model call,
    wait until `redis-cli -h localhost keys 'checkpoint:<run_id>:*'` (or `docker exec dapr_redis redis-cli ...`)
-   lists two keys, then press Ctrl-C in the Worker terminal. Stopping it earlier is fine too: the run then
-   starts the Reader again.
+   lists two keys, then press Ctrl-C in the Worker terminal. Stopping it earlier is fine too: the Worker then
+   logs `resuming from the checkpoint at the first step` and the Reader runs again.
 3. Start `make worker` again. RabbitMQ delivers the unacknowledged run; the Worker logs
    `Run <id>: resuming from the checkpoint after <step>` and the run ends `succeeded`.
 4. In the trace, the second `POST /runs` of `careercrew-worker` has `step` spans only for the steps that had not
    finished, and no second `chat` span when the Reader had.
 
-Keys in the state store: `run:<id>` (run state), `checkpoints:<id>` (the ordered list of checkpoint IDs) and
-`checkpoint:<id>:<checkpoint_id>` (one per step, plain JSON). See ADR-0007.
+Keys in the state store: `run:<id>` (run state), `checkpoints:<id>` (the index: one
+`{checkpoint_id, workflow_name}` entry per checkpoint, oldest first) and `checkpoint:<id>:<checkpoint_id>`
+(one when the run starts and one after each step, plain JSON). See ADR-0007.
 
 ## Known issues
 
 ### A restarted run starts from the first step again
 
-- **Symptom:** after a Worker restart the run calls the model again; the log has no `resuming from the checkpoint`.
-- **Cause:** one of three. The Worker stopped before the Reader finished, so the only checkpoint is the start of
-  the run. Or the log says `its checkpoint is from another workflow`: a step class was renamed or moved, or the
-  wiring changed, since the checkpoint was saved. Or the log has `Failed to create checkpoint`: the state store
-  was unreachable, or a step sent a value that is not JSON or a contract in `CHECKPOINT_CONTRACTS`.
-- **Fix:** none needed for the first two; the run completes. For the third, bring the state store back or add
+- **Symptom:** after a Worker restart the run calls the model again.
+- **Cause:** read the Worker log for the run.
+  - `resuming from the checkpoint at the first step`: the Worker stopped before the Reader finished.
+  - `its checkpoint is from another workflow; starting again`: a step class was renamed or moved, or the
+    wiring changed, since the checkpoint was saved.
+  - `its checkpoint cannot be used (... is not valid); starting again`: a contract changed shape since the
+    checkpoint was saved, or the stored value was edited.
+  - `Failed to create checkpoint` during the first attempt: the state store was unreachable, or a step sent a
+    value that is not JSON or a contract in `CHECKPOINT_CONTRACTS`. The run carried on without checkpoints.
+- **Fix:** none needed for the first three; the run completes. For the last, bring the state store back or add
   the contract to `CHECKPOINT_CONTRACTS` in `packages/agents/.../workflow.py`.
 - **Prevention:** every message between steps is a contract in that list; step state is plain JSON.
 
-### The Worker logs `Could not read the checkpoints of run`
+### The Worker logs `Could not reach the checkpoints of run`
 
-- **Symptom:** the Worker repeats `Could not read the checkpoints of run <id>; asking Dapr to retry`.
-- **Cause:** the state store is unreachable, or a stored checkpoint is `not valid` (edited by hand, or written
-  by a version whose contracts have since changed shape).
-- **Fix:** bring the state store back. For an invalid checkpoint, delete the run's index so it starts again:
-  `redis-cli del 'checkpoints:<run_id>'`.
-- **Prevention:** bump `schema_version` when a contract changes (AGENTS.md §3).
+- **Symptom:** the Worker repeats `Could not reach the checkpoints of run <id>; asking Dapr to retry`.
+- **Cause:** the Worker cannot reach the state store (Redis down, or `DAPR_STATESTORE` names a component that
+  does not exist). The message ends with the HTTP status and Dapr's error code, or the connection error.
+- **Fix:** bring the state store back (`docker start dapr_redis`) or correct the name; the run then resumes.
+- **Prevention:** none needed; same designed behaviour as `Could not save run` below.
 
 ### No traces in the Aspire Dashboard
 

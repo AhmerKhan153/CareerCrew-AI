@@ -15,6 +15,7 @@ from agent_framework import WorkflowCheckpoint, WorkflowCheckpointException, Wor
 from pydantic import BaseModel, ValidationError
 
 from careercrew_dapr.sidecar import dapr_error_code
+from careercrew_ports import CheckpointStoreError
 
 _CONTRACT = "__contract__"
 _MESSAGE = "__message__"
@@ -22,11 +23,19 @@ _RESERVED = frozenset({_CONTRACT, _MESSAGE})
 _MESSAGE_FIELDS = ("source_id", "target_id", "trace_contexts", "source_span_ids")
 
 
+class DaprCheckpointStoreError(WorkflowCheckpointException, CheckpointStoreError):
+    """Dapr or the state store behind it did not answer, or refused the call.
+
+    Both a framework checkpoint error, so the framework handles it as one, and the port's
+    error, so the caller can tell an outage from a checkpoint that is missing or not valid.
+    """
+
+
 class DaprCheckpointStorage:
     """Keeps the checkpoints of one run in a Dapr state store component.
 
-    A state store cannot list its keys, so the run has an index key holding its checkpoint IDs
-    in the order they were saved. The last one is the latest.
+    A state store cannot list its keys, so the run has an index key: one entry per checkpoint
+    (its ID and workflow name) in the order they were saved. The last one is the latest.
     """
 
     def __init__(
@@ -47,19 +56,17 @@ class DaprCheckpointStorage:
         checkpoint_id = checkpoint.checkpoint_id
         entry = {"checkpoint_id": checkpoint_id, "workflow_name": checkpoint.workflow_name}
         index = [item for item in await self._index() if item["checkpoint_id"] != checkpoint_id]
-        items = [
-            {"key": self._checkpoint_key(checkpoint_id), "value": value},
-            {"key": self._index_key(), "value": [*index, entry]},
-        ]
-        await self._send("POST", self._path, "save a checkpoint", json=items)
+        # Two calls, checkpoint first: the index must never name a checkpoint that is not there.
+        await self._write(self._checkpoint_key(checkpoint_id), value, "save a checkpoint")
+        await self._write(self._index_key(), [*index, entry], "save the checkpoint index")
         return checkpoint_id
 
     async def load(self, checkpoint_id: str) -> WorkflowCheckpoint:
         """Return the checkpoint, or raise `WorkflowCheckpointException` when there is none."""
-        stored = await self._read(self._checkpoint_key(checkpoint_id), "read a checkpoint")
-        if stored is None:
+        checkpoint = await self._load(checkpoint_id)
+        if checkpoint is None:
             raise WorkflowCheckpointException(f"No checkpoint found for run {self._run_id}")
-        return self._decode_checkpoint(stored)
+        return checkpoint
 
     async def list_checkpoints(self, *, workflow_name: str) -> list[WorkflowCheckpoint]:
         ids = await self.list_checkpoint_ids(workflow_name=workflow_name)
@@ -71,14 +78,17 @@ class DaprCheckpointStorage:
         remaining = [item for item in index if item["checkpoint_id"] != checkpoint_id]
         if len(remaining) == len(index):
             return False
+        await self._write(self._index_key(), remaining, "save the checkpoint index")
         await self._send("DELETE", self._key_path(self._checkpoint_key(checkpoint_id)), "delete")
-        items = [{"key": self._index_key(), "value": remaining}]
-        await self._send("POST", self._path, "save the checkpoint index", json=items)
         return True
 
     async def get_latest(self, *, workflow_name: str) -> WorkflowCheckpoint | None:
-        ids = await self.list_checkpoint_ids(workflow_name=workflow_name)
-        return await self.load(ids[-1]) if ids else None
+        """The checkpoint saved last, skipping index entries whose checkpoint is gone."""
+        for checkpoint_id in reversed(await self.list_checkpoint_ids(workflow_name=workflow_name)):
+            checkpoint = await self._load(checkpoint_id)
+            if checkpoint is not None:
+                return checkpoint
+        return None
 
     async def list_checkpoint_ids(self, *, workflow_name: str) -> list[str]:
         return [
@@ -96,6 +106,13 @@ class DaprCheckpointStorage:
 
     def _key_path(self, key: str) -> str:
         return f"{self._path}/{quote(key, safe='')}"
+
+    async def _load(self, checkpoint_id: str) -> WorkflowCheckpoint | None:
+        stored = await self._read(self._checkpoint_key(checkpoint_id), "read a checkpoint")
+        return None if stored is None else self._decode_checkpoint(stored)
+
+    async def _write(self, key: str, value: Any, action: str) -> None:
+        await self._send("POST", self._path, action, json=[{"key": key, "value": value}])
 
     async def _index(self) -> list[dict[str, str]]:
         stored = await self._read(self._index_key(), "read the checkpoint index")
@@ -122,11 +139,11 @@ class DaprCheckpointStorage:
         try:
             response = await self._client.request(method, path, json=json)
         except httpx.HTTPError as exc:
-            raise WorkflowCheckpointException(
+            raise DaprCheckpointStoreError(
                 f"Could not reach Dapr to {action} for run {self._run_id}: {type(exc).__name__}"
             ) from exc
         if response.is_error:
-            raise WorkflowCheckpointException(
+            raise DaprCheckpointStoreError(
                 f"Dapr refused to {action} for run {self._run_id}: "
                 f"HTTP {response.status_code} {dapr_error_code(response)}"
             )
@@ -176,7 +193,10 @@ class DaprCheckpointStorage:
         try:
             if not isinstance(stored, dict):
                 raise TypeError("not an object")
-            return WorkflowCheckpoint.from_dict(self._decode(stored))
+            checkpoint = WorkflowCheckpoint.from_dict(self._decode(stored))
+            if not _has_valid_shape(checkpoint):
+                raise TypeError("wrong field types")
+            return checkpoint
         except (WorkflowCheckpointException, ValidationError, LookupError, TypeError, ValueError):
             # `from None`: the errors quote the stored values, which must not reach logs.
             raise WorkflowCheckpointException(
@@ -199,6 +219,23 @@ class DaprCheckpointStorage:
         return WorkflowMessage.from_dict(
             {**fields, "type": stored["type"], "data": self._decode(stored["data"])}
         )
+
+
+def _has_valid_shape(checkpoint: WorkflowCheckpoint) -> bool:
+    """`from_dict` accepts any value for any field; check the ones the framework relies on."""
+    messages: Any = checkpoint.messages
+    return (
+        isinstance(checkpoint.checkpoint_id, str)
+        and isinstance(checkpoint.graph_signature_hash, str)
+        and isinstance(checkpoint.iteration_count, int)
+        and isinstance(checkpoint.state, dict)
+        and isinstance(messages, dict)
+        and all(
+            isinstance(waiting, list)
+            and all(isinstance(message, WorkflowMessage) for message in waiting)
+            for waiting in messages.values()
+        )
+    )
 
 
 def _is_index_entry(item: object) -> bool:

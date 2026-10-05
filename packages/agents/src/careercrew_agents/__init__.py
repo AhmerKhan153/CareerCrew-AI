@@ -16,7 +16,6 @@ from careercrew_agents.steps import (
 from careercrew_agents.workflow import (
     CHECKPOINT_CONTRACTS,
     WORKFLOW_NAME,
-    CheckpointError,
     build_workflow,
     in_memory_checkpoints,
     run_tailoring,
@@ -27,7 +26,6 @@ __all__ = [
     "MAX_POSTING_CHARS",
     "MAX_ROUNDS",
     "WORKFLOW_NAME",
-    "CheckpointError",
     "CheckpointStorage",
     "CriticStep",
     "Steps",

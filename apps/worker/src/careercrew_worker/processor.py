@@ -34,7 +34,7 @@ async def process_run(
     `checkpoints` holds this run's checkpoints only. A run that was interrupted continues from
     its last one; without `checkpoints` they are kept in memory and nothing can be resumed.
 
-    A model failure is saved as `failed`. A `RunStateError` or `CheckpointError` is raised to
+    A model failure is saved as `failed`. A `RunStateError` or `CheckpointStoreError` is raised to
     the caller, who asks for the message again; a run that already finished is then skipped.
     """
     run_id = request.run_id

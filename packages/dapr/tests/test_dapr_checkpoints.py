@@ -10,7 +10,8 @@ import pytest
 from agent_framework import WorkflowCheckpoint, WorkflowCheckpointException, WorkflowMessage
 
 from careercrew_contracts import RunRequest, TailorDraft
-from careercrew_dapr import DaprCheckpointStorage
+from careercrew_dapr.checkpoints import DaprCheckpointStorage
+from careercrew_ports import CheckpointStoreError
 
 RUN_ID = "0123456789abcdef0123456789abcdef"
 POSTING = "We are hiring a Cloud AI Engineer with Azure and Python experience."
@@ -228,18 +229,63 @@ def test_a_stored_contract_that_fails_validation_does_not_quote_its_content() ->
     assert raised.value.__cause__ is None
 
 
-def test_an_unreachable_sidecar_raises_a_checkpoint_error() -> None:
-    with pytest.raises(WorkflowCheckpointException, match="ConnectError"):
+def test_an_unreachable_sidecar_raises_the_store_error_the_framework_also_knows() -> None:
+    with pytest.raises(CheckpointStoreError, match="ConnectError") as raised:
         _with_storage(_unreachable, lambda storage: storage.get_latest(workflow_name="tailoring"))
-    with pytest.raises(WorkflowCheckpointException, match="ConnectError"):
+    assert isinstance(raised.value, WorkflowCheckpointException)
+    with pytest.raises(CheckpointStoreError, match="ConnectError"):
         _with_storage(_unreachable, lambda storage: storage.save(_checkpoint("cp-1")))
+
+
+def test_a_missing_or_invalid_checkpoint_is_not_a_store_error() -> None:
+    store = FakeStateStore()
+    _with_storage(store, lambda storage: storage.save(_checkpoint("cp-1")))
+    store.values[f"checkpoint:{RUN_ID}:cp-1"]["iteration_count"] = "one"
+
+    for checkpoint_id in ("cp-1", "missing"):
+        with pytest.raises(WorkflowCheckpointException) as raised:
+            _with_storage(store, lambda storage, i=checkpoint_id: storage.load(i))
+        assert not isinstance(raised.value, CheckpointStoreError)
+
+
+def test_a_stored_message_that_is_not_a_message_is_refused() -> None:
+    store = FakeStateStore()
+    _with_storage(store, lambda storage: storage.save(_checkpoint("cp-1")))
+    store.values[f"checkpoint:{RUN_ID}:cp-1"]["messages"]["reader"] = [{"data": "x"}]
+
+    with pytest.raises(WorkflowCheckpointException, match="not valid"):
+        _with_storage(store, lambda storage: storage.load("cp-1"))
+
+
+def test_the_checkpoint_is_written_before_the_index_names_it() -> None:
+    store = FakeStateStore()
+
+    _with_storage(store, lambda storage: storage.save(_checkpoint("cp-1")))
+
+    written = [json.loads(r.content)[0]["key"] for r in store.requests if r.method == "POST"]
+    assert written == [f"checkpoint:{RUN_ID}:cp-1", f"checkpoints:{RUN_ID}"]
+
+
+def test_the_latest_checkpoint_skips_index_entries_whose_checkpoint_is_gone() -> None:
+    store = FakeStateStore()
+
+    async def use(storage: DaprCheckpointStorage) -> WorkflowCheckpoint | None:
+        await storage.save(_checkpoint("cp-1"))
+        await storage.save(_checkpoint("cp-2"))
+        del store.values[f"checkpoint:{RUN_ID}:cp-2"]
+        return await storage.get_latest(workflow_name="tailoring")
+
+    latest = _with_storage(store, use)
+
+    assert latest is not None
+    assert latest.checkpoint_id == "cp-1"
 
 
 def test_a_dapr_error_names_the_status_and_code_only() -> None:
     error = {"errorCode": "ERR_STATE_STORE_NOT_FOUND", "message": "state store is not found"}
     transport = lambda _: httpx.Response(400, json=error)  # noqa: E731
 
-    with pytest.raises(WorkflowCheckpointException, match=r"400.*ERR_STATE_STORE_NOT_FOUND"):
+    with pytest.raises(CheckpointStoreError, match=r"400.*ERR_STATE_STORE_NOT_FOUND"):
         _with_storage(transport, lambda storage: storage.load("cp-1"))
 
 
