@@ -12,6 +12,7 @@ from careercrew_contracts import (
     RunRequest,
     RunState,
     RunStatus,
+    SafetyVerdict,
     TailorDraft,
 )
 
@@ -108,3 +109,10 @@ def test_tailoring_rounds_start_at_one(round_number: int) -> None:
         TailorDraft(run_id="abc", round=round_number)
     with pytest.raises(ValidationError):
         CriticVerdict(run_id="abc", round=round_number, approved=False)
+
+
+def test_a_safety_verdict_is_a_flag_with_an_optional_short_label() -> None:
+    assert SafetyVerdict(flagged=False).category is None
+    assert SafetyVerdict(flagged=True, category="S1").schema_version == "1"
+    with pytest.raises(ValidationError):
+        SafetyVerdict(flagged=True, category="x" * 41)

@@ -52,6 +52,16 @@ class RunState(_Contract):
     error: str | None = Field(default=None, description="Short reason when the run failed.")
 
 
+class SafetyVerdict(_Contract):
+    """What a safety check says about one untrusted text. A flag is a warning, not a refusal."""
+
+    schema_version: Literal["1"] = "1"
+    flagged: bool
+    category: str | None = Field(
+        default=None, max_length=40, description="The check's own label, e.g. `S1`; never input."
+    )
+
+
 class Importance(StrEnum):
     MUST = "must"
     NICE = "nice"

@@ -11,6 +11,7 @@ from careercrew_contracts.models import (
     RunRequest,
     RunState,
     RunStatus,
+    SafetyVerdict,
     TailorDraft,
 )
 
@@ -25,5 +26,6 @@ __all__ = [
     "RunRequest",
     "RunState",
     "RunStatus",
+    "SafetyVerdict",
     "TailorDraft",
 ]

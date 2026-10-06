@@ -96,7 +96,7 @@ whole trace visible.
 - **Refs:** ADR-0007; blueprint `01-how-it-works.md` (part 3)
 
 ### P2-02 · Reader agent and safety check
-- **Status:** todo
+- **Status:** in-progress
 - **Story:** As the system, I extract job requirements from untrusted text without risk.
 - **Acceptance criteria:**
   - [ ] `SafetyCheck` port with a local adapter (Llama Guard on Ollama)
