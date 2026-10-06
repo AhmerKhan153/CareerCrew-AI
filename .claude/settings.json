@@ -25,6 +25,7 @@
       "Bash(az bicep build:*)"
     ],
     "ask": [
+      "Bash(git commit:*)",
       "Bash(git push:*)",
       "Bash(azd up:*)",
       "Bash(azd provision:*)",

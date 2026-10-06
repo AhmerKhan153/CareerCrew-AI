@@ -67,21 +67,26 @@ curl http://localhost:8000/runs/<run_id>
 
 The Worker's sidecar subscribes to the `runs` topic and delivers each run to the Worker over HTTP. The Worker
 runs it as an Agent Framework workflow: Reader → Profile → Match → Tailor ⇄ Critic → Approve. For now only the
-Reader does real work (one model call: a one-sentence summary of the posting); the other steps are stubs that
-later stories fill in. The Worker saves `queued` → `running` → `succeeded` or `failed` in the Dapr `statestore`
+Reader does real work; the other steps are stubs that later stories fill in. The Reader first asks a safety
+model (Llama Guard) whether the posting carries hidden instructions, then a model with **no tools** lists the
+role title and requirements as `JobRequirements`. That list, as JSON, is the run's `result` for now. A flagged
+posting is still read (the Worker logs a warning); see ADR-0008 for why. The Worker saves `queued` → `running` → `succeeded` or `failed` in the Dapr `statestore`
 (Redis locally). `GET /runs/{run_id}` on the API reads that state; an unknown run returns 404.
 
 After every step the workflow saves a checkpoint in the same `statestore` (ADR-0007). Stop the Worker in the
 middle of a run and start it again: the run is delivered again and continues after the last finished step
 (the Worker logs `resuming from the checkpoint after <step>`).
 
-- The model is chosen by `MODEL_BASE_URL` and `MODEL_READER`; any OpenAI-compatible server works.
-- `qwen3:4b` on a CPU needs one to four minutes per run; `MODEL_TIMEOUT_SECONDS` (300) limits one call.
+- The models are chosen by `MODEL_BASE_URL`, `MODEL_READER` and `MODEL_SAFETY`; any OpenAI-compatible server
+  works. `make models` pulls them and builds `careercrew-guard` from `models/careercrew-guard.Modelfile`
+  (about 5 GB more; 8 GB of memory is the minimum, and Ollama keeps one model loaded at a time).
+- A run takes about a minute on a CPU. `make worker` sets `MODEL_REASONING_EFFORT=none` so `qwen3:4b` answers
+  without minutes of "thinking"; `MODEL_TIMEOUT_SECONDS` (300) limits one call.
 - Start the Worker once before posting the first run: RabbitMQ creates the queue when the Worker first
   subscribes, and drops anything published before that. Afterwards the queue keeps runs while the Worker is down.
 - Runs are processed one at a time (`prefetchCount` in `components/local/jobs.yaml`). If the Worker cannot save
   a run's state it answers `RETRY` and Dapr delivers the run again (`components/local/resiliency.yaml`).
-- `make eval` runs the prompt evals against the live model (slow; not part of `make check`).
+- `make eval` runs the Reader and safety evals against the live models (minutes; not part of `make check`).
 
 ### See a run's trace
 
@@ -109,6 +114,7 @@ packages/dapr/          Dapr adapters shared by the services (sidecar HTTP API)
 packages/agents/        the tailoring workflow and its steps; prompts as versioned files
 apps/                   api, worker, coach, mcp, web  (built in Phases 1-2)
 components/             Dapr components: local/ and azure/
+models/                 Ollama model files (the safety model's policy)
 infra/                  Bicep modules (Phase 3)
 evals/                  AI quality tests against the live model (`make eval`)
 ```

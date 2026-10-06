@@ -2,9 +2,9 @@
 
 > Living file. Update it at the end of every task (`/update-state`). AI assistants read it first.
 
-**Last updated:** 2026-10-06
+**Last updated:** 2026-10-07
 **Current phase:** Phase 2 — Agents, locally (started early, 5 Oct)
-**Next milestone:** the Reader agent extracts requirements safely from an untrusted posting (P2-02).
+**Next milestone:** a resume becomes a searchable profile with vectors in DocumentDB (P2-03).
 
 ## Done
 
@@ -47,12 +47,20 @@
   contracts `ResumeProfile`, `MatchReport`, `TailorDraft`, `CriticVerdict`; new port error
   `CheckpointStoreError`; new dependency `agent-framework-core`. The Worker now prints its own INFO lines.
   Verified live: killed after the Reader's checkpoint, restarted, finished in 12 s with no model call. 206 tests.
-  Branch `feat/p2-01-workflow-checkpoints` is not pushed; it is cut from `docs/p1-06-close` (pushed, not merged).
+  Merged into `main` on 6 Oct (with `docs/p1-06-close`), by a local merge the developer asked for.
+- **P2-02 Reader agent and safety check** (7 Oct): the Reader step asks the new `SafetyCheck` port about the
+  posting (`LlamaGuardSafetyCheck`; model `careercrew-guard` built from `models/careercrew-guard.Modelfile`),
+  then a tool-less Agent Framework agent (`ReaderAgent`) returns `JobRequirements`, which is the run's `result`
+  for now. A flag is a warning (log, span attribute, workflow state), not a refusal; a check that cannot be
+  made fails the run (ADR-0008). New contract `SafetyVerdict`; the `ChatModel` port and the placeholder prompt
+  are gone; new dependency `agent-framework-openai`; new settings `MODEL_SAFETY`, `MODEL_REASONING_EFFORT`.
+  Verified live: a posting with a planted instruction was flagged and still gave the right five requirements
+  in 59 s. 246 tests; eval: 12 pass, 3 expected failures. Branch `feat/p2-02-reader-safety`, not pushed.
 
 ## Next (stories in `docs/backlog.md`; run `/next`)
 
-1. P2-02 Reader agent and safety check.
-2. P2-03 Profile step with vectors in DocumentDB.
+1. P2-03 Profile step with vectors in DocumentDB.
+2. P2-04 MCP server with resume tools.
 
 ## Open questions
 
@@ -72,6 +80,14 @@
 
 ## Known issues
 
+- The safety check catches two of five hand-written attacks (ADR-0008, runbook). It is a warning light; the
+  defence is the tool-less Reader. Try a general model as the classifier before Phase 3?
+- The safety model needs about 6 GB loaded, so Ollama keeps one model in memory (`compose.yaml`) and every
+  run swaps models. 8 GB of memory is the minimum for the local stack now.
+- Nothing loads `.env`: the services read the process environment and code defaults. `make worker` and
+  `make eval` set `MODEL_REASONING_EFFORT=none`; started any other way, `qwen3:4b` thinks for minutes.
+- The safety flag is not in `RunState`: the user cannot see it until P2-07 (it is in the log and the trace).
+
 - Checkpoints are never deleted; the first one of a run holds the whole posting. No TTL yet (ADR-0007).
 - A checkpoint is unusable after a step class is renamed or moved, the wiring changes, or a contract changes
   shape: the run starts again from the first step (logged as a warning).
@@ -80,17 +96,13 @@
 
 - Repo lives on the Windows drive (`/mnt/c/...`), see ADR-0005: Docker bind mounts and file watching are slower.
   If hot reload lags, enable polling (`WATCHFILES_FORCE_POLLING=true`).
-- A hand-started `ollama serve` in WSL can still shadow the Compose Ollama on `localhost:11434` even with the
-  systemd unit disabled; see the runbook.
-  It is happening now: the Worker and `make eval` need `MODEL_BASE_URL` set to another address until it is stopped.
+- A hand-started `ollama serve` in WSL can shadow the Compose Ollama on `localhost:11434`; see the runbook.
+  (Not happening as of 7 Oct.)
 - A run posted before the Worker has ever subscribed is dropped by RabbitMQ and stays `queued` (runbook).
-- `qwen3:4b` on CPU takes 40 to 200 seconds per run and follows injected instructions unless the prompt
-  repeats the task after the posting; the real defence is P2-02. Results are untrusted text.
+- Results are model output: untrusted text, even though the Reader's answer must fit a fixed shape.
 - Run state writes have no concurrency check (no ETag): two deliveries of the same run, or a publish that timed
   out after the broker accepted it, can leave the last writer's status. Acceptable for Phase 1.
 - The API still drops its own INFO log lines (uvicorn sets up only its loggers); the Worker prints them now.
-- One live Reader call took 368 s although `MODEL_TIMEOUT_SECONDS` is 300 and the run did not fail. Not
-  investigated; a guess is the OpenAI SDK retrying after a timeout.
 - No workflow step emits an AG-UI event yet (P2-07); each has a `step <name>` span. Only traces are exported: no metrics or logs in Aspire yet.
 - The Dapr sidecars' spans do not carry `run_id`; find a run by the services' spans (runbook).
 - The model call's HTTP request has no span of its own (`httpx2` is not instrumented); the `chat` span covers it.

@@ -59,4 +59,11 @@ Say where the analogy breaks down; don't force it.
 | `pickle` | `BinaryFormatter` | Same risk: loading can run code; this repo stores checkpoints as JSON instead |
 | `BaseException` (above `Exception`) | No direct equivalent; closest is a non-catchable failure such as process exit | `except Exception` does not catch it; tests use it to stand in for a killed process |
 | `dataclasses.replace(obj, field=...)` | `record with { Field = ... }` | |
+| Agent Framework `Agent(client=..., instructions=...)` | `chatClient.AsAIAgent(instructions: ...)` | An agent is a model plus instructions and optional tools; the Reader has none |
+| `agent.run(text, options={"response_format": Model})` | `IChatClient.GetResponseAsync<T>()` (structured output) | The model is given the JSON schema of a Pydantic model; `response.value` is the validated object |
+| `OpenAIChatCompletionClient` (agent-framework-openai) | `OpenAIClient.GetChatClient(...).AsIChatClient()` | Wraps the `AsyncOpenAI` client the Worker already has |
+| `SafetyCheck` port + `LlamaGuardSafetyCheck` | `ISafetyCheck` + an implementation registered in DI; in spirit an action filter that runs before the handler | It reports, it does not block |
+| Ollama `Modelfile` (`models/`) | No .NET equivalent; closest is a Dockerfile for a model | `FROM` a base model, then a prompt template and parameters; built with `ollama create` |
+| `functools.cache` on a function | `Lazy<T>` / a memoized static | Used in the evals to ask each model once |
+| `pytest.mark.xfail` | `[Fact(Skip = ...)]`, but the test still runs | Expected to fail; an unexpected pass is reported |
 | Dapr `Configuration` YAML (`--config`) | No .NET equivalent | The sidecar's own settings (tracing); identical when using the .NET SDK |
