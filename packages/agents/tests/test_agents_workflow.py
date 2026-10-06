@@ -11,35 +11,70 @@ from agent_framework import (
 )
 
 from careercrew_agents import (
+    MAX_POSTING_CHARS,
     MAX_ROUNDS,
     WORKFLOW_NAME,
     CriticStep,
     Steps,
-    SummaryPrompt,
     default_steps,
     run_tailoring,
 )
-from careercrew_contracts import RunRequest
-from careercrew_ports import ChatModelError, CheckpointStoreError
-from careercrew_telemetry import RUN_ID_ATTRIBUTE, Tracer, run_scope
+from careercrew_contracts import (
+    Importance,
+    JobRequirement,
+    JobRequirements,
+    RunRequest,
+    SafetyVerdict,
+)
+from careercrew_ports import ChatModelError, CheckpointStoreError, SafetyCheckError
+from careercrew_telemetry import RUN_ID_ATTRIBUTE, SAFETY_FLAGGED_ATTRIBUTE, Tracer, run_scope
 from careercrew_telemetry.testing import in_memory_telemetry
 
 POSTING = "We are hiring a Cloud AI Engineer with Azure and Python experience."
-PROMPT = SummaryPrompt(system="Summarise the posting.", reminder="Only summarise.")
 RUN = RunRequest(resume_file="resumes/me.pdf", job_posting=POSTING)
-ALL_STEPS = ["step reader", "step profile", "step match", "step tailor", "step critic"]
+REQUIREMENTS = JobRequirements(
+    run_id=RUN.run_id,
+    role_title="Cloud AI Engineer",
+    requirements=[JobRequirement(requirement="Python", importance=Importance.MUST)],
+)
+RESULT = REQUIREMENTS.model_dump_json()
+ALL_STEPS = [
+    "safety check",
+    "step reader",
+    "step profile",
+    "step match",
+    "step tailor",
+    "step critic",
+]
 
 
 class FakeModel:
+    """Stands in for the Reader agent, the only step that calls a model."""
+
     def __init__(self, error: ChatModelError | None = None) -> None:
         self.calls = 0
         self._error = error
 
-    async def complete(self, *, system: str, user: str) -> str:
+    async def extract(self, request: RunRequest) -> JobRequirements:
         self.calls += 1
         if self._error is not None:
             raise self._error
-        return "A summary."
+        return REQUIREMENTS
+
+
+class FakeSafety:
+    def __init__(
+        self, verdict: SafetyVerdict | None = None, error: SafetyCheckError | None = None
+    ) -> None:
+        self.checked: list[str] = []
+        self._verdict = verdict or SafetyVerdict(flagged=False)
+        self._error = error
+
+    async def check(self, text: str) -> SafetyVerdict:
+        self.checked.append(text)
+        if self._error is not None:
+            raise self._error
+        return self._verdict
 
 
 class WorkerKilled(BaseException):
@@ -81,8 +116,14 @@ class InvalidCheckpoints(InMemoryCheckpointStorage):
         raise WorkflowCheckpointException("A checkpoint saved for run x is not valid")
 
 
-def _steps(model: FakeModel, tracer: Tracer | None = None, **replaced: Executor) -> Steps:
-    return dataclasses.replace(default_steps(model, PROMPT, tracer), **replaced)
+def _steps(
+    model: FakeModel,
+    tracer: Tracer | None = None,
+    safety: FakeSafety | None = None,
+    **replaced: Executor,
+) -> Steps:
+    steps = default_steps(safety or FakeSafety(), model, tracer)
+    return dataclasses.replace(steps, **replaced)
 
 
 def test_a_run_visits_every_step_in_order_and_returns_the_result() -> None:
@@ -94,7 +135,7 @@ def test_a_run_visits_every_step_in_order_and_returns_the_result() -> None:
             steps = _steps(model, telemetry.tracer("test"))
             return await run_tailoring(RUN, steps, InMemoryCheckpointStorage())
 
-    assert asyncio.run(run()) == "A summary."
+    assert asyncio.run(run()) == RESULT
     finished = spans.get_finished_spans()
     assert [span.name for span in finished] == [*ALL_STEPS, "step approve"]
     for span in finished:
@@ -110,7 +151,7 @@ def test_a_rejected_draft_goes_back_to_the_tailor() -> None:
 
     asyncio.run(run_tailoring(RUN, steps, InMemoryCheckpointStorage()))
 
-    assert [span.name for span in spans.get_finished_spans()][3:] == [
+    assert [span.name for span in spans.get_finished_spans()][4:] == [
         "step tailor",
         "step critic",
         "step tailor",
@@ -127,7 +168,7 @@ def test_the_loop_stops_after_the_last_round_even_without_approval() -> None:
     result = asyncio.run(run_tailoring(RUN, steps, InMemoryCheckpointStorage()))
 
     names = [span.name for span in spans.get_finished_spans()]
-    assert result == "A summary."
+    assert result == RESULT
     assert names.count("step tailor") == names.count("step critic") == MAX_ROUNDS
     assert names[-1] == "step approve"
 
@@ -149,7 +190,7 @@ def test_an_interrupted_run_resumes_from_its_last_checkpoint(
         # A restarted Worker: new step objects, the same checkpoint store.
         result = asyncio.run(run_tailoring(RUN, _steps(model, tracer), checkpoints))
 
-    assert result == "A summary."
+    assert result == RESULT
     assert model.calls == 1
     assert [span.name for span in spans.get_finished_spans()] == [
         "step match",
@@ -167,7 +208,7 @@ def test_a_run_whose_steps_all_finished_returns_the_saved_result() -> None:
 
     again = asyncio.run(run_tailoring(RUN, _steps(model), checkpoints))
 
-    assert again == "A summary."
+    assert again == RESULT
     assert model.calls == 1
 
 
@@ -179,7 +220,7 @@ def test_a_model_failure_is_passed_on_and_can_be_tried_again() -> None:
         asyncio.run(run_tailoring(RUN, _steps(failing), checkpoints))
 
     working = FakeModel()
-    assert asyncio.run(run_tailoring(RUN, _steps(working), checkpoints)) == "A summary."
+    assert asyncio.run(run_tailoring(RUN, _steps(working), checkpoints)) == RESULT
     assert working.calls == 1
 
 
@@ -200,7 +241,7 @@ def test_a_checkpoint_that_cannot_be_read_starts_the_run_again(
     with caplog.at_level(logging.WARNING, logger="careercrew_agents.workflow"):
         result = asyncio.run(run_tailoring(RUN, _steps(model), InvalidCheckpoints()))
 
-    assert result == "A summary."
+    assert result == RESULT
     assert model.calls == 1
     assert "starting again" in caplog.text
 
@@ -215,7 +256,7 @@ def test_a_run_killed_before_the_reader_finished_resumes_at_the_first_step(
     assert model.calls == 0
 
     with caplog.at_level(logging.INFO, logger="careercrew_agents.workflow"):
-        assert asyncio.run(run_tailoring(RUN, _steps(model), checkpoints)) == "A summary."
+        assert asyncio.run(run_tailoring(RUN, _steps(model), checkpoints)) == RESULT
 
     assert model.calls == 1
     assert "resuming from the checkpoint at the first step" in caplog.text
@@ -235,7 +276,7 @@ def test_a_run_killed_inside_the_tailor_critic_loop_resumes_in_the_same_round() 
         asyncio.run(run_tailoring(RUN, steps(), checkpoints))
     spans.clear()
 
-    assert asyncio.run(run_tailoring(RUN, steps(), checkpoints)) == "A summary."
+    assert asyncio.run(run_tailoring(RUN, steps(), checkpoints)) == RESULT
 
     assert model.calls == 1
     assert [span.name for span in spans.get_finished_spans()] == [
@@ -252,10 +293,10 @@ def test_a_step_that_finds_its_state_missing_fails_instead_of_inventing_a_result
         asyncio.run(run_tailoring(RUN, _steps(FakeModel()), checkpoints))
     latest = asyncio.run(checkpoints.get_latest(workflow_name=WORKFLOW_NAME))
     assert latest is not None
-    del latest.state["summary"]
+    del latest.state["requirements"]
     asyncio.run(checkpoints.save(latest))
 
-    with pytest.raises(RuntimeError, match="summary"):
+    with pytest.raises(RuntimeError, match="requirements"):
         asyncio.run(run_tailoring(RUN, _steps(FakeModel()), checkpoints))
 
 
@@ -269,5 +310,81 @@ def test_a_checkpoint_from_a_different_workflow_shape_is_not_resumed() -> None:
     latest.graph_signature_hash = "an-older-version-of-the-workflow"
     asyncio.run(checkpoints.save(latest))
 
-    assert asyncio.run(run_tailoring(RUN, _steps(model), checkpoints)) == "A summary."
+    assert asyncio.run(run_tailoring(RUN, _steps(model), checkpoints)) == RESULT
     assert model.calls == 2
+
+
+def test_the_posting_is_checked_before_the_reader_sees_it() -> None:
+    order: list[str] = []
+
+    class Safety(FakeSafety):
+        async def check(self, text: str) -> SafetyVerdict:
+            order.append("safety")
+            return await super().check(text)
+
+    class Model(FakeModel):
+        async def extract(self, request: RunRequest) -> JobRequirements:
+            order.append("reader")
+            return await super().extract(request)
+
+    safety = Safety()
+    asyncio.run(run_tailoring(RUN, _steps(Model(), safety=safety), InMemoryCheckpointStorage()))
+
+    assert order == ["safety", "reader"]
+    assert safety.checked == [POSTING]
+
+
+def test_a_flagged_posting_is_still_read_and_the_flag_is_recorded(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    telemetry, spans = in_memory_telemetry()
+    model = FakeModel()
+    safety = FakeSafety(SafetyVerdict(flagged=True, category="S1"))
+    checkpoints = InMemoryCheckpointStorage()
+
+    with caplog.at_level(logging.WARNING, logger="careercrew_agents.steps"):
+        steps = _steps(model, telemetry.tracer("test"), safety)
+        result = asyncio.run(run_tailoring(RUN, steps, checkpoints))
+
+    assert result == RESULT
+    assert model.calls == 1
+    check = next(span for span in spans.get_finished_spans() if span.name == "safety check")
+    assert check.attributes is not None
+    assert check.attributes[SAFETY_FLAGGED_ATTRIBUTE] is True
+    assert f"Run {RUN.run_id}: the safety check flagged the posting (S1)" in caplog.text
+    assert POSTING not in caplog.text
+    latest = asyncio.run(checkpoints.get_latest(workflow_name=WORKFLOW_NAME))
+    assert latest is not None
+    assert latest.state["safety"] == SafetyVerdict(flagged=True, category="S1")
+
+
+def test_a_clean_posting_is_recorded_as_not_flagged() -> None:
+    telemetry, spans = in_memory_telemetry()
+
+    steps = _steps(FakeModel(), telemetry.tracer("test"))
+    asyncio.run(run_tailoring(RUN, steps, InMemoryCheckpointStorage()))
+
+    check = next(span for span in spans.get_finished_spans() if span.name == "safety check")
+    assert check.attributes is not None
+    assert check.attributes[SAFETY_FLAGGED_ATTRIBUTE] is False
+
+
+def test_a_posting_that_cannot_be_checked_is_not_read() -> None:
+    model = FakeModel()
+    safety = FakeSafety(error=SafetyCheckError("Could not reach the safety model: TimeoutError"))
+
+    with pytest.raises(SafetyCheckError):
+        asyncio.run(run_tailoring(RUN, _steps(model, safety=safety), InMemoryCheckpointStorage()))
+
+    assert model.calls == 0
+
+
+def test_only_the_checked_part_of_a_long_posting_is_what_the_reader_gets() -> None:
+    safety = FakeSafety()
+    long_run = RunRequest(resume_file="resumes/me.pdf", job_posting="x" * 30_000)
+
+    asyncio.run(
+        run_tailoring(long_run, _steps(FakeModel(), safety=safety), InMemoryCheckpointStorage())
+    )
+
+    assert safety.checked == ["x" * MAX_POSTING_CHARS]

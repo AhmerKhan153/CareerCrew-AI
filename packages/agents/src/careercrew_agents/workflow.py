@@ -24,6 +24,7 @@ from careercrew_contracts import (
     MatchReport,
     ResumeProfile,
     RunRequest,
+    SafetyVerdict,
     TailorDraft,
 )
 from careercrew_ports import CheckpointStoreError
@@ -32,9 +33,11 @@ logger = logging.getLogger(__name__)
 
 WORKFLOW_NAME = "tailoring"
 
-# Every message a step sends. A checkpoint store needs the list to read them back.
+# Every contract a step sends or keeps in the workflow state. A checkpoint store needs the
+# list to read them back.
 CHECKPOINT_CONTRACTS: tuple[type[BaseModel], ...] = (
     RunRequest,
+    SafetyVerdict,
     JobRequirements,
     ResumeProfile,
     MatchReport,

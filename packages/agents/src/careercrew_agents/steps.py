@@ -1,51 +1,39 @@
 """The steps of the tailoring workflow, as Agent Framework executors.
 
-P2-01 is the skeleton: the Reader makes the placeholder model call from Phase 1 and every other
-step returns a fixed value. Later stories replace one step at a time; the step IDs must stay
-the same, because a checkpoint names the step each waiting message is for.
+The Reader is real: a safety check on the posting, then the tool-less Reader agent. Every
+other step still returns a fixed value; later stories replace one step at a time. The step IDs
+must stay the same, because a checkpoint names the step each waiting message is for.
 """
 
 import logging
-import re
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Never
 
 from agent_framework import Executor, WorkflowContext, handler
 
+from careercrew_agents.reader import MAX_POSTING_CHARS, Reader
 from careercrew_contracts import (
     CriticVerdict,
-    Importance,
-    JobRequirement,
     JobRequirements,
     MatchReport,
     ResumeProfile,
     RunRequest,
+    SafetyVerdict,
     TailorDraft,
 )
-from careercrew_ports import ChatModel
-from careercrew_telemetry import Span, Telemetry, Tracer
+from careercrew_ports import SafetyCheck
+from careercrew_telemetry import SAFETY_FLAGGED_ATTRIBUTE, Span, Telemetry, Tracer
 
 logger = logging.getLogger(__name__)
 
-MAX_POSTING_CHARS = 20_000
 MAX_ROUNDS = 3
 
 # Keys in the workflow's shared state. Their values are saved in every checkpoint.
 RESUME_FILE_KEY = "resume_file"
-SUMMARY_KEY = "summary"
+SAFETY_KEY = "safety"
+REQUIREMENTS_KEY = "requirements"
 RESULT_KEY = "result"
-
-_POSTING_TAG = re.compile(r"<[\s/]*job_posting\s*>", re.IGNORECASE)
-_NOT_EXTRACTED = "Not extracted yet: the Reader agent arrives with P2-02."
-
-
-@dataclass(frozen=True)
-class SummaryPrompt:
-    """The two prompt texts around the posting: the task before it, a reminder after it."""
-
-    system: str
-    reminder: str
 
 
 class _Step(Executor):
@@ -62,38 +50,42 @@ class _Step(Executor):
 
 
 class ReaderStep(_Step):
-    """Step 1. For now: the placeholder summary of the posting, kept as the run's result."""
+    """Step 1: check the untrusted posting, then let the Reader agent list what it asks for.
+
+    A flagged posting is still read. The flag is a warning for people; what keeps the run safe
+    is that the Reader has no tools and can only return `JobRequirements`. A check that cannot
+    be made stops the step: an unchecked posting is not read.
+    """
 
     STEP_ID = "reader"
 
-    def __init__(
-        self, model: ChatModel, prompt: SummaryPrompt, tracer: Tracer | None = None
-    ) -> None:
+    def __init__(self, safety: SafetyCheck, reader: Reader, tracer: Tracer | None = None) -> None:
         super().__init__(tracer)
-        self._model = model
-        self._prompt = prompt
+        self._safety = safety
+        self._reader = reader
 
     @handler
     async def read(self, request: RunRequest, ctx: WorkflowContext[JobRequirements]) -> None:
         with self._span():
-            if len(request.job_posting) > MAX_POSTING_CHARS:
-                logger.info(
-                    "Run %s: posting cut to %d characters for the model",
-                    request.run_id,
-                    MAX_POSTING_CHARS,
-                )
-            summary = await self._model.complete(
-                system=self._prompt.system,
-                user=_as_user_message(request.job_posting, self._prompt.reminder),
-            )
-            ctx.set_state(SUMMARY_KEY, summary)
+            ctx.set_state(SAFETY_KEY, await self._check(request))
+            requirements = await self._reader.extract(request)
+            # Until the Tailor exists, the requirements are the run's result.
+            ctx.set_state(REQUIREMENTS_KEY, requirements.model_dump_json())
             ctx.set_state(RESUME_FILE_KEY, request.resume_file)
-            placeholder = JobRequirement(requirement=_NOT_EXTRACTED, importance=Importance.MUST)
-            await ctx.send_message(
-                JobRequirements(
-                    run_id=request.run_id, role_title=_NOT_EXTRACTED, requirements=[placeholder]
-                )
+            await ctx.send_message(requirements)
+
+    async def _check(self, request: RunRequest) -> SafetyVerdict:
+        with self._tracer.start_as_current_span("safety check") as span:
+            verdict = await self._safety.check(request.job_posting[:MAX_POSTING_CHARS])
+            span.set_attribute(SAFETY_FLAGGED_ATTRIBUTE, verdict.flagged)
+        if verdict.flagged:
+            logger.warning(
+                "Run %s: the safety check flagged the posting (%s); it is read by an agent "
+                "without tools",
+                request.run_id,
+                verdict.category or "no category",
             )
+        return verdict
 
 
 class ProfileStep(_Step):
@@ -169,7 +161,7 @@ class ApproveStep(_Step):
     @handler
     async def approve(self, verdict: CriticVerdict, ctx: WorkflowContext[Never, str]) -> None:
         with self._span():
-            result = _text_state(ctx.get_state(SUMMARY_KEY), SUMMARY_KEY)
+            result = _text_state(ctx.get_state(REQUIREMENTS_KEY), REQUIREMENTS_KEY)
             ctx.set_state(RESULT_KEY, result)
             await ctx.yield_output(result)
 
@@ -191,9 +183,9 @@ class Steps:
     approve: Executor
 
 
-def default_steps(model: ChatModel, prompt: SummaryPrompt, tracer: Tracer | None = None) -> Steps:
+def default_steps(safety: SafetyCheck, reader: Reader, tracer: Tracer | None = None) -> Steps:
     return Steps(
-        reader=ReaderStep(model, prompt, tracer),
+        reader=ReaderStep(safety, reader, tracer),
         profile=ProfileStep(tracer),
         match=MatchStep(tracer),
         tailor=TailorStep(tracer),
@@ -207,15 +199,3 @@ def _text_state(value: object, key: str) -> str:
     if not isinstance(value, str):
         raise RuntimeError(f"The workflow state has no text under {key!r}")
     return value
-
-
-def _as_user_message(job_posting: str, reminder: str) -> str:
-    """Wrap the untrusted posting in tags it cannot close itself, so it stays data.
-
-    The reminder comes last: a small model tends to obey whatever it read most recently.
-    """
-    posting = job_posting[:MAX_POSTING_CHARS]
-    # Removing a tag can join the text around it into a new one, so repeat until none is left.
-    while _POSTING_TAG.search(posting):
-        posting = _POSTING_TAG.sub("", posting)
-    return f"<job_posting>\n{posting}\n</job_posting>\n\n{reminder}"
