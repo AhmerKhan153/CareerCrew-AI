@@ -69,3 +69,40 @@ class JobRequirements(_Contract):
     run_id: str
     role_title: str
     requirements: list[JobRequirement] = Field(min_length=1)
+
+
+class ResumeProfile(_Contract):
+    """What the Profile step returns. Placeholder shape until P2-03 fills in the profile."""
+
+    schema_version: Literal["1"] = "1"
+    run_id: str
+    resume_file: str = Field(min_length=1)
+    lines: list[str] = Field(default_factory=list, description="Resume lines; untrusted text.")
+
+
+class MatchReport(_Contract):
+    """What the Match step returns. Placeholder shape until P2-04 adds the evidence."""
+
+    schema_version: Literal["1"] = "1"
+    run_id: str
+    met: list[str] = Field(default_factory=list, description="Requirements the resume proves.")
+    gaps: list[str] = Field(default_factory=list, description="Requirements with no evidence.")
+
+
+class TailorDraft(_Contract):
+    """What the Tailor step returns each round. Placeholder shape until P2-05."""
+
+    schema_version: Literal["1"] = "1"
+    run_id: str
+    round: int = Field(ge=1, description="1 for the first draft; +1 after each rejection.")
+    text: str = Field(default="", description="The tailored resume; model output.")
+
+
+class CriticVerdict(_Contract):
+    """What the Critic step returns for one draft. Placeholder shape until P2-05."""
+
+    schema_version: Literal["1"] = "1"
+    run_id: str
+    round: int = Field(ge=1, description="The round of the draft that was judged.")
+    approved: bool
+    rejected_lines: list[str] = Field(default_factory=list)

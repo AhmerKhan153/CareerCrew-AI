@@ -2,9 +2,9 @@
 
 > Living file. Update it at the end of every task (`/update-state`). AI assistants read it first.
 
-**Last updated:** 2026-10-04
-**Current phase:** Phase 1 finished (4 Oct); Phase 2 — Agents, locally (9–15 Oct) is next
-**Next milestone:** a tailoring request runs as a resumable workflow with checkpoints (P2-01).
+**Last updated:** 2026-10-06
+**Current phase:** Phase 2 — Agents, locally (started early, 5 Oct)
+**Next milestone:** the Reader agent extracts requirements safely from an untrusted posting (P2-02).
 
 ## Done
 
@@ -40,16 +40,26 @@
   CI (`lint, types, tests` and `secret scan`) is green, as confirmed by the developer. Python is pinned to 3.12 in
   `.python-version`; CI installs with `uv sync --locked`. Dependabot opened its first three pull requests
   (`actions/checkout`, `astral-sh/setup-uv`, `gitleaks/gitleaks-action`). Branch protection is deferred.
+- **P2-01 Agent Framework workflow with checkpoints** (6 Oct): the Worker runs each run as an Agent Framework
+  workflow, Reader → Profile → Match → Tailor ⇄ Critic → Approve (`packages/agents`; only the Reader does real
+  work, the rest are stubs). Checkpoints go to the Dapr `statestore` as JSON through `DaprCheckpointStorage`
+  (`careercrew_dapr.checkpoints`, ADR-0007); a run that is delivered again resumes from the last one. New
+  contracts `ResumeProfile`, `MatchReport`, `TailorDraft`, `CriticVerdict`; new port error
+  `CheckpointStoreError`; new dependency `agent-framework-core`. The Worker now prints its own INFO lines.
+  Verified live: killed after the Reader's checkpoint, restarted, finished in 12 s with no model call. 206 tests.
+  Branch `feat/p2-01-workflow-checkpoints` is not pushed; it is cut from `docs/p1-06-close` (pushed, not merged).
 
 ## Next (stories in `docs/backlog.md`; run `/next`)
 
-1. P2-01 Agent Framework workflow with checkpoints.
-2. P2-02 Reader agent and safety check.
+1. P2-02 Reader agent and safety check.
+2. P2-03 Profile step with vectors in DocumentDB.
 
 ## Open questions
 
 - ADR still missing for "call Dapr over HTTP with `httpx`, no SDK" and "ports live in `packages/ports`"; P1-04
   built on both (`packages/dapr`). Same ADR could record `keyPrefix: none` + `run:` keys on the shared store.
+- The blueprint draws Reader and Profile in parallel; the skeleton runs them in sequence (ADR-0007). Fan out
+  in P2-03?
 - AGENTS.md §4 says prompts live in `packages/agents/prompts/`; they are in
   `packages/agents/src/careercrew_agents/prompts/` so they ship inside the package. Update the rule text?
 - Branch protection on `main` is deferred while the repo is private; add it when the repo goes public.
@@ -62,6 +72,12 @@
 
 ## Known issues
 
+- Checkpoints are never deleted; the first one of a run holds the whole posting. No TTL yet (ADR-0007).
+- A checkpoint is unusable after a step class is renamed or moved, the wiring changes, or a contract changes
+  shape: the run starts again from the first step (logged as a warning).
+- Checkpoints with pending requests are refused: P2-08 (human approval) must extend the checkpoint codec.
+- The checkpoint index is read and rewritten with no concurrency check (same limit as run state).
+
 - Repo lives on the Windows drive (`/mnt/c/...`), see ADR-0005: Docker bind mounts and file watching are slower.
   If hot reload lags, enable polling (`WATCHFILES_FORCE_POLLING=true`).
 - A hand-started `ollama serve` in WSL can still shadow the Compose Ollama on `localhost:11434` even with the
@@ -72,6 +88,9 @@
   repeats the task after the posting; the real defence is P2-02. Results are untrusted text.
 - Run state writes have no concurrency check (no ETag): two deliveries of the same run, or a publish that timed
   out after the broker accepted it, can leave the last writer's status. Acceptable for Phase 1.
-- The Worker emits no AG-UI event yet (P2-07). Only traces are exported: no metrics or logs in Aspire yet.
+- The API still drops its own INFO log lines (uvicorn sets up only its loggers); the Worker prints them now.
+- One live Reader call took 368 s although `MODEL_TIMEOUT_SECONDS` is 300 and the run did not fail. Not
+  investigated; a guess is the OpenAI SDK retrying after a timeout.
+- No workflow step emits an AG-UI event yet (P2-07); each has a `step <name>` span. Only traces are exported: no metrics or logs in Aspire yet.
 - The Dapr sidecars' spans do not carry `run_id`; find a run by the services' spans (runbook).
 - The model call's HTTP request has no span of its own (`httpx2` is not instrumented); the `chat` span covers it.

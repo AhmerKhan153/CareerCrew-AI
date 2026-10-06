@@ -2,13 +2,17 @@ import pytest
 from pydantic import ValidationError
 
 from careercrew_contracts import (
+    CriticVerdict,
     Importance,
     JobRequirement,
     JobRequirements,
+    MatchReport,
+    ResumeProfile,
     RunAccepted,
     RunRequest,
     RunState,
     RunStatus,
+    TailorDraft,
 )
 
 POSTING = "We are hiring a Cloud AI Engineer with Azure and Python experience."
@@ -78,3 +82,29 @@ def test_run_state_round_trips_json() -> None:
 def test_run_state_rejects_unknown_fields() -> None:
     with pytest.raises(ValidationError):
         RunState(run_id="abc", status=RunStatus.FAILED, surprise="x")  # type: ignore[call-arg]
+
+
+def test_workflow_step_messages_carry_the_run_id_and_version() -> None:
+    profile = ResumeProfile(run_id="abc", resume_file="resumes/me.pdf")
+    report = MatchReport(run_id="abc")
+    draft = TailorDraft(run_id="abc", round=1)
+    verdict = CriticVerdict(run_id="abc", round=1, approved=True)
+
+    for message in (profile, report, draft, verdict):
+        assert message.schema_version == "1"
+        assert message.run_id == "abc"
+    assert (profile.lines, report.met, report.gaps, draft.text, verdict.rejected_lines) == (
+        [],
+        [],
+        [],
+        "",
+        [],
+    )
+
+
+@pytest.mark.parametrize("round_number", [0, -1])
+def test_tailoring_rounds_start_at_one(round_number: int) -> None:
+    with pytest.raises(ValidationError):
+        TailorDraft(run_id="abc", round=round_number)
+    with pytest.raises(ValidationError):
+        CriticVerdict(run_id="abc", round=round_number, approved=False)

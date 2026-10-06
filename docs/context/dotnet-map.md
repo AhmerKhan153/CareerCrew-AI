@@ -51,4 +51,12 @@ Say where the analogy breaks down; don't force it.
 | OpenTelemetry context value (`run_scope`) | `AsyncLocal<T>` / `ILogger.BeginScope` | Follows the async call chain; not sent to other services (that would be `Baggage`) |
 | `@contextmanager` / `with` | `using` + `IDisposable` | One function: code before `yield` is set-up, after is `Dispose` |
 | `traceparent` header | The same header; `Activity.Current.Id` in W3C format | Dapr copies it through pub/sub |
+| Agent Framework `Executor` + `@handler` (a workflow step) | `Executor` subclass with a `[MessageHandler]` method | The handler is picked by the type of the message's parameter |
+| `WorkflowBuilder(...).add_edge(a, b, condition=...)` | `WorkflowBuilder.AddEdge(a, b, condition)` | |
+| Superstep | The same term in .NET | One round in which every step with a waiting message runs; a checkpoint follows each |
+| `CheckpointStorage` protocol (`DaprCheckpointStorage`) | `CheckpointManager` with a custom store, like an `IDistributedCache`-backed one | Passed to the workflow builder, not registered in a container |
+| `ctx.set_state` / `ctx.get_state` (workflow shared state) | `context.QueueStateUpdateAsync` / `ReadStateAsync` | Saved in every checkpoint |
+| `pickle` | `BinaryFormatter` | Same risk: loading can run code; this repo stores checkpoints as JSON instead |
+| `BaseException` (above `Exception`) | No direct equivalent; closest is a non-catchable failure such as process exit | `except Exception` does not catch it; tests use it to stand in for a killed process |
+| `dataclasses.replace(obj, field=...)` | `record with { Field = ... }` | |
 | Dapr `Configuration` YAML (`--config`) | No .NET equivalent | The sidecar's own settings (tracing); identical when using the .NET SDK |

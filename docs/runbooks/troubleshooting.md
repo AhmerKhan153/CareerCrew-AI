@@ -28,6 +28,7 @@ Add an entry every time something new breaks. Format: **Symptom → Cause → Fi
    | `/v1.0/publish/jobs/runs` | `api` (sidecar) | Dapr accepted the message for RabbitMQ |
    | `pubsub/runs` | `worker` (sidecar) | Delivery to the Worker; the gap before it is time spent in the queue |
    | `POST /runs` | `careercrew-worker` | The Worker handling the run, including state saves |
+   | `step <name>` | `careercrew-worker` | One workflow step (`reader`, `profile`, `match`, `tailor`, `critic`, `approve`) |
    | `chat <model>` | `careercrew-worker` | The model call: duration, `gen_ai.usage.*` token counts, `error.type` |
 
 4. What a broken trace means:
@@ -40,7 +41,50 @@ removed before export, so use the service logs for the detail of an error.
 Only the spans of the two services carry `run_id`; the sidecars' spans are in the same trace but are not tagged.
 The Worker's spans appear up to five seconds after they end, and its `POST /runs` only when the run finishes.
 
+## How to see a run resume from a checkpoint
+
+1. Start `make api` and `make worker`, post a run, and note its run ID.
+2. While the Reader's model call is running (a minute or more on a CPU), press Ctrl-C in the Worker terminal.
+3. Start `make worker` again. RabbitMQ delivers the unacknowledged run and the Worker prints
+   `INFO: careercrew_agents.workflow: Run <id>: resuming from the checkpoint at the first step`.
+   The Reader runs again, because it had not finished, and the run ends `succeeded`.
+4. To see a finished step being skipped, the Worker must stop after the Reader's checkpoint. The other steps
+   are stubs that take milliseconds, so this cannot be timed by hand. Watch the index and kill the process:
+   `docker exec dapr_redis redis-cli hget 'checkpoints:<run_id>' data` shows one entry while the Reader runs;
+   stop the Worker (`kill -9` of the `uvicorn` process) as soon as it shows two. After the restart the Worker
+   prints `resuming from the checkpoint after reader` and the run finishes in seconds with no model call.
+   (Verified on 6 Oct: 12 seconds from `make worker` to `succeeded`, against 30 to 370 seconds for the Reader.)
+5. In the trace, the second `POST /runs` of `careercrew-worker` has `step` spans only for the steps that had not
+   finished, and no `chat` span when the Reader had.
+
+Keys in the state store: `run:<id>` (run state), `checkpoints:<id>` (the index: one
+`{checkpoint_id, workflow_name}` entry per checkpoint, oldest first) and `checkpoint:<id>:<checkpoint_id>`
+(one when the run starts and one after each step, plain JSON). See ADR-0007.
+
 ## Known issues
+
+### A restarted run starts from the first step again
+
+- **Symptom:** after a Worker restart the run calls the model again.
+- **Cause:** read the Worker log for the run.
+  - `resuming from the checkpoint at the first step`: the Worker stopped before the Reader finished.
+  - `its checkpoint is from another workflow; starting again`: a step class was renamed or moved, or the
+    wiring changed, since the checkpoint was saved.
+  - `its checkpoint cannot be used (... is not valid); starting again`: a contract changed shape since the
+    checkpoint was saved, or the stored value was edited.
+  - `Failed to create checkpoint` during the first attempt: the state store was unreachable, or a step sent a
+    value that is not JSON or a contract in `CHECKPOINT_CONTRACTS`. The run carried on without checkpoints.
+- **Fix:** none needed for the first three; the run completes. For the last, bring the state store back or add
+  the contract to `CHECKPOINT_CONTRACTS` in `packages/agents/.../workflow.py`.
+- **Prevention:** every message between steps is a contract in that list; step state is plain JSON.
+
+### The Worker logs `Could not reach the checkpoints of run`
+
+- **Symptom:** the Worker repeats `Could not reach the checkpoints of run <id>; asking Dapr to retry`.
+- **Cause:** the Worker cannot reach the state store (Redis down, or `DAPR_STATESTORE` names a component that
+  does not exist). The message ends with the HTTP status and Dapr's error code, or the connection error.
+- **Fix:** bring the state store back (`docker start dapr_redis`) or correct the name; the run then resumes.
+- **Prevention:** none needed; same designed behaviour as `Could not save run` below.
 
 ### No traces in the Aspire Dashboard
 

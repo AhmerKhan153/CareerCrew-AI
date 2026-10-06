@@ -66,9 +66,14 @@ curl http://localhost:8000/runs/<run_id>
 ```
 
 The Worker's sidecar subscribes to the `runs` topic and delivers each run to the Worker over HTTP. The Worker
-makes one model call (a one-sentence summary of the posting, a placeholder until the Phase 2 agents) and saves
-`queued` → `running` → `succeeded` or `failed` in the Dapr `statestore` (Redis locally). `GET /runs/{run_id}`
-on the API reads that state; an unknown run returns 404.
+runs it as an Agent Framework workflow: Reader → Profile → Match → Tailor ⇄ Critic → Approve. For now only the
+Reader does real work (one model call: a one-sentence summary of the posting); the other steps are stubs that
+later stories fill in. The Worker saves `queued` → `running` → `succeeded` or `failed` in the Dapr `statestore`
+(Redis locally). `GET /runs/{run_id}` on the API reads that state; an unknown run returns 404.
+
+After every step the workflow saves a checkpoint in the same `statestore` (ADR-0007). Stop the Worker in the
+middle of a run and start it again: the run is delivered again and continues after the last finished step
+(the Worker logs `resuming from the checkpoint after <step>`).
 
 - The model is chosen by `MODEL_BASE_URL` and `MODEL_READER`; any OpenAI-compatible server works.
 - `qwen3:4b` on a CPU needs one to four minutes per run; `MODEL_TIMEOUT_SECONDS` (300) limits one call.
@@ -101,7 +106,7 @@ docs/context/           current state, glossary  docs/runbooks/ troubleshooting
 packages/contracts/     typed messages shared by every service
 packages/ports/         interfaces the apps depend on; adapters implement them
 packages/dapr/          Dapr adapters shared by the services (sidecar HTTP API)
-packages/agents/        prompts as versioned files; the agents themselves from Phase 2
+packages/agents/        the tailoring workflow and its steps; prompts as versioned files
 apps/                   api, worker, coach, mcp, web  (built in Phases 1-2)
 components/             Dapr components: local/ and azure/
 infra/                  Bicep modules (Phase 3)

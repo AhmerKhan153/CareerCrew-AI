@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from careercrew_contracts import RunRequest, RunState, RunStatus
 from careercrew_dapr import DaprRunStateStore
+from careercrew_dapr.checkpoints import DaprCheckpointStorage
 from careercrew_ports import ChatModel, RunStateError, RunStateStore
 from careercrew_worker.main import create_app
 from careercrew_worker.model import OpenAIChatModel
@@ -187,6 +188,18 @@ def test_an_unexpected_error_marks_the_run_failed_and_drops_the_message(
     assert POSTING not in caplog.text
 
 
+def test_a_failing_step_does_not_put_the_posting_in_any_log(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    client = TestClient(_app(model=BuggyModel(), run_states=FakeStore()))
+
+    with caplog.at_level(logging.DEBUG):
+        _deliver(client, _cloud_event(RUN.model_dump(mode="json")))
+
+    assert "TypeError" in caplog.text
+    assert POSTING not in caplog.text
+
+
 def test_an_unexpected_error_with_the_store_down_still_answers_dapr() -> None:
     class DownAfterFirstRead(BrokenStore):
         async def get(self, run_id: str) -> RunState | None:
@@ -215,12 +228,32 @@ def test_default_app_wires_the_adapters_from_the_environment(
     with TestClient(app):
         run_states = app.state.run_states
         model = app.state.model
+        checkpoints = app.state.checkpoints(RUN.run_id)
 
+    assert isinstance(checkpoints, DaprCheckpointStorage)
     assert isinstance(run_states, DaprRunStateStore)
     assert run_states.url == "http://127.0.0.1:3601/v1.0/state/state"
     assert isinstance(model, OpenAIChatModel)
     assert model.name == "some-model"
     assert model.base_url == "http://model.test/v1/"
+
+
+def test_the_default_app_prints_info_lines_from_its_own_packages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("OTEL_EXPORTER_OTLP_ENDPOINT", raising=False)
+    names = ("careercrew_agents", "careercrew_dapr", "careercrew_worker")
+    for name in names:
+        monkeypatch.setattr(logging.getLogger(name), "handlers", [])
+        monkeypatch.setattr(logging.getLogger(name), "level", logging.NOTSET)
+
+    for _ in range(2):  # a second start-up must not print every line twice
+        with TestClient(create_app(settings=load_settings({}))):
+            pass
+
+    for name in names:
+        assert logging.getLogger(f"{name}.workflow").isEnabledFor(logging.INFO)
+        assert len(logging.getLogger(name).handlers) == 1
 
 
 def test_passing_only_one_dependency_is_a_mistake() -> None:

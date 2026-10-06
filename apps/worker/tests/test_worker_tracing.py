@@ -77,7 +77,19 @@ def test_a_delivered_run_continues_the_trace_dapr_carried_and_tags_every_span() 
 
     assert reply.json() == {"status": "SUCCESS"}
     finished = spans.get_finished_spans()
-    assert [span.name for span in finished] == ["chat fake", "POST /runs"]
+    assert [span.name for span in finished] == [
+        "chat fake",
+        "step reader",
+        "step profile",
+        "step match",
+        "step tailor",
+        "step critic",
+        "step approve",
+        "POST /runs",
+    ]
+    chat, reader = finished[0], finished[1]
+    assert chat.parent is not None
+    assert chat.parent.span_id == reader.context.span_id
     for span in finished:
         assert format(span.context.trace_id, "032x") == TRACE_ID
         assert span.attributes is not None
