@@ -12,16 +12,21 @@ from pydantic import BaseModel, ValidationError
 from careercrew_agents import (
     CHECKPOINT_CONTRACTS,
     CheckpointStorage,
+    ModelInfo,
+    Reader,
+    ReaderAgent,
+    ReaderPrompt,
     in_memory_checkpoints,
     load_prompt,
 )
 from careercrew_contracts import RunRequest, RunState, RunStatus
 from careercrew_dapr import DaprRunStateStore
 from careercrew_dapr.checkpoints import DaprCheckpointStorage
-from careercrew_ports import ChatModel, CheckpointStoreError, RunStateError, RunStateStore
+from careercrew_ports import CheckpointStoreError, RunStateError, RunStateStore, SafetyCheck
 from careercrew_telemetry import Telemetry, run_scope, setup_telemetry
-from careercrew_worker.model import open_chat_model
-from careercrew_worker.processor import SummaryPrompt, process_run
+from careercrew_worker.model import agent_chat_client, open_model_client
+from careercrew_worker.processor import process_run
+from careercrew_worker.safety import LlamaGuardSafetyCheck
 from careercrew_worker.settings import Settings, load_settings
 
 logger = logging.getLogger(__name__)
@@ -75,9 +80,9 @@ async def handle_run(request: Request) -> dict[str, str]:
         try:
             await process_run(
                 delivery.data,
-                state.model,
+                state.safety,
+                state.reader,
                 state.run_states,
-                state.prompt,
                 state.checkpoints(delivery.data.run_id),
                 telemetry.tracer("careercrew_worker.workflow"),
             )
@@ -134,57 +139,70 @@ async def _adapters_lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         async with (
             httpx.AsyncClient(base_url=settings.dapr_base_url, timeout=10.0) as dapr,
-            open_chat_model(
-                base_url=settings.model_base_url,
-                model=settings.model,
-                timeout_seconds=settings.model_timeout_seconds,
-                provider=settings.model_provider,
-                tracer=telemetry.tracer("careercrew_worker.model"),
-            ) as model,
+            open_model_client(
+                base_url=settings.model_base_url, timeout_seconds=settings.model_timeout_seconds
+            ) as models,
         ):
             telemetry.instrument_client(dapr)
             app.state.run_states = DaprRunStateStore(dapr, settings.statestore)
             app.state.checkpoints = lambda run_id: DaprCheckpointStorage(
                 dapr, settings.statestore, run_id, CHECKPOINT_CONTRACTS
             )
-            app.state.model = model
+            app.state.safety = LlamaGuardSafetyCheck(models, settings.safety_model)
+            app.state.reader = ReaderAgent(
+                agent_chat_client(models, settings.model),
+                _reader_prompt(),
+                ModelInfo(
+                    name=settings.model,
+                    provider=settings.model_provider,
+                    server_address=models.base_url.host,
+                ),
+                reasoning_effort=settings.model_reasoning_effort,
+                tracer=telemetry.tracer("careercrew_worker.model"),
+            )
             yield
     finally:
         await asyncio.to_thread(telemetry.shutdown)
 
 
+def _reader_prompt() -> ReaderPrompt:
+    return ReaderPrompt(
+        system=load_prompt("reader", version=1),
+        reminder=load_prompt("reader_reminder", version=1),
+    )
+
+
 def create_app(
-    model: ChatModel | None = None,
+    reader: Reader | None = None,
+    safety: SafetyCheck | None = None,
     run_states: RunStateStore | None = None,
     settings: Settings | None = None,
     telemetry: Telemetry | None = None,
     checkpoints: CheckpointsForRun | None = None,
 ) -> FastAPI:
-    """Build the app. Pass both fakes in tests; otherwise the real adapters are used.
+    """Build the app. Pass all three fakes in tests; otherwise the real adapters are used.
 
     `settings` default to the process environment. So does `telemetry` with the real adapters;
     with fakes it defaults to off. `checkpoints` is used with the fakes only and defaults to
     checkpoints kept in memory, which are gone when the run ends.
     """
     title = "CareerCrew Worker"
-    if model is None and run_states is None:
+    fakes = (reader, safety, run_states)
+    if all(fake is None for fake in fakes):
         telemetry = telemetry or setup_telemetry(SERVICE_NAME)
         app = FastAPI(
             title=title, lifespan=_adapters_lifespan, telemetry=telemetry.fastapi_config()
         )
-    elif model is None or run_states is None:
-        raise ValueError("Pass both `model` and `run_states`, or neither")
+    elif any(fake is None for fake in fakes):
+        raise ValueError("Pass all of `reader`, `safety` and `run_states`, or none of them")
     else:
         telemetry = telemetry or Telemetry.disabled()
         app = FastAPI(title=title, telemetry=telemetry.fastapi_config())
-        app.state.model = model
+        app.state.reader = reader
+        app.state.safety = safety
         app.state.run_states = run_states
         app.state.checkpoints = checkpoints or (lambda _run_id: in_memory_checkpoints())
     app.state.telemetry = telemetry
     app.state.settings = settings or load_settings()
-    app.state.prompt = SummaryPrompt(
-        system=load_prompt("placeholder_summary", version=1),
-        reminder=load_prompt("placeholder_summary_reminder", version=1),
-    )
     app.include_router(router)
     return app

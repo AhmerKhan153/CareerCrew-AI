@@ -1,13 +1,9 @@
-"""Port for one model call. Adapters pick the provider (Ollama locally, Foundry in Azure)."""
+"""The error of a failed model call. Whoever calls a model raises it instead of an SDK's own.
 
-from typing import Protocol
+The model itself is reached through Agent Framework's chat client (ADR-0008), so there is no
+port of our own for it any more; only this error is shared.
+"""
 
 
 class ChatModelError(Exception):
-    """The model call failed. Adapters raise this instead of their own errors."""
-
-
-class ChatModel(Protocol):
-    async def complete(self, *, system: str, user: str) -> str:
-        """Return the reply to `user` under the `system` prompt, or raise `ChatModelError`."""
-        ...
+    """The model call failed, or its answer could not be used."""

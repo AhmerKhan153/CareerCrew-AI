@@ -17,6 +17,8 @@ class Settings:
     model_provider: str
     model_base_url: str
     model: str
+    model_reasoning_effort: str | None
+    safety_model: str
     model_timeout_seconds: float
 
 
@@ -31,6 +33,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         model_provider=source.get("MODEL_PROVIDER", "ollama"),
         model_base_url=source.get("MODEL_BASE_URL", "http://localhost:11434/v1"),
         model=source.get("MODEL_READER", "qwen3:4b"),
+        model_reasoning_effort=source.get("MODEL_REASONING_EFFORT", "").strip() or None,
+        safety_model=source.get("MODEL_SAFETY", "careercrew-guard"),
         model_timeout_seconds=_seconds(source.get("MODEL_TIMEOUT_SECONDS", "300")),
     )
 

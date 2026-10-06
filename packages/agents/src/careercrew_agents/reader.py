@@ -94,6 +94,10 @@ class ReaderAgent:
             self._options["reasoning_effort"] = reasoning_effort
 
     @property
+    def model(self) -> ModelInfo:
+        return self._model
+
+    @property
     def tools(self) -> list[Any]:
         """The tools the model may call. Always empty; here so a test can say so."""
         return list(self._agent.default_options.get("tools") or [])
@@ -131,8 +135,12 @@ class ReaderAgent:
                 response = await self._agent.run(user, options=self._options)
             except AgentFrameworkException as exc:
                 # Only the type: the framework's message may quote the request.
-                cause = type(exc.__cause__ or exc).__name__
-                raise ChatModelError(f"Could not reach the model: {cause}") from exc
+                # The cause is the SDK's own error (a timeout, a refused connection, a status);
+                # it is what the span and the run's error should name.
+                cause = exc.__cause__ or exc
+                raise ChatModelError(
+                    f"Could not reach the model: {type(cause).__name__}"
+                ) from cause
             usage: Mapping[str, Any] = response.usage_details or {}
             record_token_usage(
                 span,

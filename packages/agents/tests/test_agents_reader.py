@@ -238,4 +238,4 @@ def test_a_failed_model_call_marks_the_chat_span_as_an_error() -> None:
     (span,) = spans.get_finished_spans()
     assert span.status.status_code.name == "ERROR"
     assert span.attributes is not None
-    assert span.attributes["error.type"] == "ChatClientException"
+    assert span.attributes["error.type"] == "TimeoutError"

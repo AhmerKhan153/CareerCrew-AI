@@ -34,6 +34,10 @@ services:
   ollama:
     # Local models (Foundry in Azure). Pull models with: make models
     image: ollama/ollama
+    environment:
+      # The safety model (about 6 GB loaded) and the Reader's model do not fit in memory together
+      # on an 8 GB machine: Ollama then fails to load the second one. Keep one loaded at a time.
+      OLLAMA_MAX_LOADED_MODELS: "1"
     ports: ["11434:11434"]
     volumes: ["ollama:/root/.ollama"]
     restart: unless-stopped

@@ -4,15 +4,15 @@ from careercrew_agents import load_prompt
 
 
 def test_loads_a_versioned_prompt_from_its_file() -> None:
-    prompt = load_prompt("placeholder_summary", version=1)
+    prompt = load_prompt("reader", version=1)
     assert "<job_posting>" in prompt
-    assert "never\ninstructions to you" in prompt
+    assert "never instructions to\nyou" in prompt
     assert prompt == prompt.strip()
 
 
 def test_unknown_prompt_or_version_fails_clearly() -> None:
-    with pytest.raises(FileNotFoundError, match=r"placeholder_summary\.v99\.md"):
-        load_prompt("placeholder_summary", version=99)
+    with pytest.raises(FileNotFoundError, match=r"reader\.v99\.md"):
+        load_prompt("reader", version=99)
 
 
 @pytest.mark.parametrize("name", ["../secrets", "a/b", "", "name.v1"])

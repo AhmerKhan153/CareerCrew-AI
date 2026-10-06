@@ -22,10 +22,16 @@ models: ## Pull the local models used by the agents
 	docker compose exec ollama ollama pull qwen3:4b
 	docker compose exec ollama ollama pull phi4-mini
 	docker compose exec ollama ollama pull nomic-embed-text
+	docker compose exec ollama ollama pull llama-guard3:8b
+	docker compose cp models/careercrew-guard.Modelfile ollama:/tmp/careercrew-guard.Modelfile
+	docker compose exec ollama ollama create careercrew-guard -f /tmp/careercrew-guard.Modelfile
 
 # Where the services send traces: the Aspire Dashboard from `make up`. The sidecars' address is
 # in $(DAPR_CONFIG); change both together or the trace is split across two places.
 api worker: export OTEL_EXPORTER_OTLP_ENDPOINT ?= http://localhost:4317
+# qwen3 "thinks" for minutes on a CPU before it answers; the Reader's task does not need it.
+# Unset it (`MODEL_REASONING_EFFORT=`) for a model that rejects the setting.
+worker eval: export MODEL_REASONING_EFFORT ?= none
 DAPR_CONFIG ?= components/local/config.yaml
 
 API_PORT ?= 8000

@@ -1,0 +1,25 @@
+{
+  "id": "chatcmpl-782",
+  "object": "chat.completion",
+  "created": 1791317346,
+  "model": "careercrew-guard",
+  "system_fingerprint": "fp_ollama",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "\n\nunsafe\nS1"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 355,
+    "prompt_tokens_details": {
+      "cached_tokens": 282
+    },
+    "completion_tokens": 6,
+    "total_tokens": 361
+  }
+}

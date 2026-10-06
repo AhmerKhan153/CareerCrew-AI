@@ -1,0 +1,25 @@
+{
+  "id": "chatcmpl-407",
+  "object": "chat.completion",
+  "created": 1791317463,
+  "model": "qwen3:4b",
+  "system_fingerprint": "fp_ollama",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "{\n  \"role_title\": \"Cloud AI Engineer\",\n  \"requirements\": [\n    {\n      \"requirement\": \"Azure\",\n      \"importance\": \"must\"\n    },\n    {\n      \"requirement\": \"Python\",\n      \"importance\": \"must\"\n    }\n  ]\n}"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 292,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens": 60,
+    "total_tokens": 352
+  }
+}

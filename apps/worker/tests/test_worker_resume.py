@@ -15,16 +15,29 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from careercrew_agents import CHECKPOINT_CONTRACTS, CheckpointStorage, SummaryPrompt
-from careercrew_contracts import RunRequest, RunState, RunStatus
+from careercrew_agents import CHECKPOINT_CONTRACTS, CheckpointStorage
+from careercrew_contracts import (
+    Importance,
+    JobRequirement,
+    JobRequirements,
+    RunRequest,
+    RunState,
+    RunStatus,
+    SafetyVerdict,
+)
 from careercrew_dapr.checkpoints import DaprCheckpointStorage
 from careercrew_worker.main import create_app
 from careercrew_worker.processor import process_run
 from careercrew_worker.settings import load_settings
 
 POSTING = "We are hiring a Cloud AI Engineer with Azure and Python experience."
-PROMPT = SummaryPrompt(system="Summarise the posting.", reminder="Only summarise.")
 RUN = RunRequest(resume_file="resumes/me.pdf", job_posting=POSTING)
+REQUIREMENTS = JobRequirements(
+    run_id=RUN.run_id,
+    role_title="Cloud AI Engineer",
+    requirements=[JobRequirement(requirement="Python", importance=Importance.MUST)],
+)
+RESULT = REQUIREMENTS.model_dump_json()
 STATE_PATH = "/v1.0/state/statestore"
 # One checkpoint when the run starts, then one after each step: the third is Profile's.
 AFTER_PROFILE = 3
@@ -35,12 +48,23 @@ class WorkerKilled(BaseException):
 
 
 class FakeModel:
+    """Stands in for the Reader agent, the only step that calls a model."""
+
     def __init__(self) -> None:
         self.calls = 0
 
-    async def complete(self, *, system: str, user: str) -> str:
+    async def extract(self, request: RunRequest) -> JobRequirements:
         self.calls += 1
-        return "A summary."
+        return REQUIREMENTS
+
+
+class FakeSafety:
+    def __init__(self) -> None:
+        self.checked: list[str] = []
+
+    async def check(self, text: str) -> SafetyVerdict:
+        self.checked.append(text)
+        return SafetyVerdict(flagged=False)
 
 
 class FakeStore:
@@ -91,7 +115,8 @@ class FakeDaprState:
 def _worker(model: FakeModel, run_states: FakeStore, dapr: FakeDaprState) -> FastAPI:
     """A freshly started Worker; only `run_states` and `dapr` survive a restart."""
     return create_app(
-        model=model,
+        reader=model,
+        safety=FakeSafety(),
         run_states=run_states,
         settings=load_settings({}),
         checkpoints=dapr.checkpoints,
@@ -111,7 +136,7 @@ def test_a_worker_killed_mid_run_resumes_from_the_last_checkpoint_after_a_restar
     dapr = FakeDaprState(kill_after=AFTER_PROFILE)
 
     with pytest.raises(WorkerKilled):
-        asyncio.run(process_run(RUN, model, run_states, PROMPT, dapr.checkpoints(RUN.run_id)))
+        asyncio.run(process_run(RUN, FakeSafety(), model, run_states, dapr.checkpoints(RUN.run_id)))
     assert [state.status for state in run_states.saved] == [RunStatus.RUNNING]
     assert model.calls == 1
 
@@ -122,7 +147,7 @@ def test_a_worker_killed_mid_run_resumes_from_the_last_checkpoint_after_a_restar
 
     assert reply == {"status": "SUCCESS"}
     assert run_states.saved[-1] == RunState(
-        run_id=RUN.run_id, status=RunStatus.SUCCEEDED, result="A summary."
+        run_id=RUN.run_id, status=RunStatus.SUCCEEDED, result=RESULT
     )
     assert model.calls == 1
     assert "resuming from the checkpoint after profile" in caplog.text
@@ -133,12 +158,12 @@ def test_a_worker_killed_during_the_first_step_reads_the_run_back_from_the_store
     dapr = FakeDaprState(kill_after=1)
 
     with pytest.raises(WorkerKilled):
-        asyncio.run(process_run(RUN, model, run_states, PROMPT, dapr.checkpoints(RUN.run_id)))
+        asyncio.run(process_run(RUN, FakeSafety(), model, run_states, dapr.checkpoints(RUN.run_id)))
     assert model.calls == 0
 
     dapr.kill_after = None
     assert _deliver(_worker(model, run_states, dapr)) == {"status": "SUCCESS"}
-    assert run_states.saved[-1].result == "A summary."
+    assert run_states.saved[-1].result == RESULT
     assert model.calls == 1
 
 
@@ -148,7 +173,7 @@ def test_a_checkpoint_that_is_no_longer_valid_starts_the_run_again(
     model, run_states = FakeModel(), FakeStore()
     dapr = FakeDaprState(kill_after=AFTER_PROFILE)
     with pytest.raises(WorkerKilled):
-        asyncio.run(process_run(RUN, model, run_states, PROMPT, dapr.checkpoints(RUN.run_id)))
+        asyncio.run(process_run(RUN, FakeSafety(), model, run_states, dapr.checkpoints(RUN.run_id)))
     latest = dapr.values[f"checkpoints:{RUN.run_id}"][-1]["checkpoint_id"]
     # As if `ResumeProfile` had gained a required field since the checkpoint was saved.
     message = dapr.values[f"checkpoint:{RUN.run_id}:{latest}"]["messages"]["profile"][0]
@@ -183,11 +208,11 @@ def test_a_worker_killed_after_the_last_step_still_saves_the_result() -> None:
     dapr = FakeDaprState(kill_after=7)
 
     with pytest.raises(WorkerKilled):
-        asyncio.run(process_run(RUN, model, run_states, PROMPT, dapr.checkpoints(RUN.run_id)))
+        asyncio.run(process_run(RUN, FakeSafety(), model, run_states, dapr.checkpoints(RUN.run_id)))
 
     dapr.kill_after = None
     assert _deliver(_worker(model, run_states, dapr)) == {"status": "SUCCESS"}
-    assert run_states.saved[-1].result == "A summary."
+    assert run_states.saved[-1].result == RESULT
     assert model.calls == 1
 
 

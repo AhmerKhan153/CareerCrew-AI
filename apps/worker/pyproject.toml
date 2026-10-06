@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "CareerCrew Worker: picks up queued runs, calls a model and saves the result."
 requires-python = ">=3.12"
 dependencies = [
+  "agent-framework-openai>=1.15,<2",
   "careercrew-agents",
   "careercrew-contracts",
   "careercrew-dapr",
