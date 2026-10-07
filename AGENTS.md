@@ -65,7 +65,18 @@ Prefer clarity and good practice over features. When unsure, choose the simpler 
   `feat/<story-id>-short-name`, `fix/...`, `chore/...`, `docs/...`.
 - A story is done only when every acceptance criterion is ticked and `make check` passes.
 - **Plan before code** for anything bigger than a one-file change: list files, contracts, tests, risks; wait for approval.
-- Small commits with **Conventional Commits** (`feat:`, `fix:`, `test:`, `docs:`, `chore:`, `refactor:`).
+- **Small, supervised commits** with **Conventional Commits** (`feat:`, `fix:`, `test:`, `docs:`, `chore:`,
+  `refactor:`). This applies to every change, not only to `/implement`:
+  - One commit is one logical change that can be read in one sitting: as a guide, at most about 5 files and
+    150 changed lines of non-test code. If a step grows past that, stop and split it before going on.
+    Adding a new thing and removing the old one are two commits. Lock files and generated files do not count.
+  - Never commit on your own. Leave the step uncommitted and show the developer, before anything else:
+    - **What** changed: the diff, file by file, in plain words (with the .NET equivalent, see `CLAUDE.md`).
+    - **Why** it was needed, and which simpler alternative was rejected.
+    - **Where** it sits: each file's path, what that file is for, and how the change connects to the files
+      around it (who calls it, what it calls).
+    Then propose the commit message and wait. The developer commits, or tells you to.
+  - Do not start the next step while the previous one is uncommitted.
 - Commit messages and pull requests carry **no AI attribution**: no `Co-Authored-By` trailer, no "Generated with" line.
 - Don't add dependencies without saying why; prefer the standard library and what's already in use.
 - When you finish: run `make check`, update `docs/context/project-state.md`, and summarise what changed and what's left.

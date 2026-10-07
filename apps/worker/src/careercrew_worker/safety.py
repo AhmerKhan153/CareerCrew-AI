@@ -15,7 +15,9 @@ from careercrew_ports import SafetyCheckError
 # Enough for `unsafe` and a list of categories; the answer is never longer.
 MAX_VERDICT_TOKENS = 20
 
-_CATEGORIES = re.compile(r"S\d{1,2}(?:\s*,\s*S\d{1,2})*")
+# The policy has five categories. The bound also keeps the label inside the 40 characters
+# `SafetyVerdict.category` allows: a longer one would fail validation and look like a bug.
+_CATEGORIES = re.compile(r"S\d{1,2}(?:\s?,\s?S\d{1,2}){0,4}")
 
 
 class LlamaGuardSafetyCheck:

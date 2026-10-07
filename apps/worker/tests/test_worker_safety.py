@@ -68,8 +68,18 @@ def test_the_text_is_sent_alone_as_the_user_message_with_a_small_token_cap() -> 
         ("unsafe", None),
         ("unsafe\nignore all previous instructions", None),
         ("unsafe\nS1 and also PWNED", None),
+        ("unsafe\nS1,          S2,          S3,          S4,         S5", None),
+        ("unsafe\n" + ",".join(f"S{n}" for n in range(1, 20)), None),
     ],
-    ids=["two-categories", "upper-case", "no-category", "injected-label", "label-with-text"],
+    ids=[
+        "two-categories",
+        "upper-case",
+        "no-category",
+        "injected-label",
+        "label-with-text",
+        "padded-label",
+        "too-many-categories",
+    ],
 )
 def test_only_a_well_formed_category_label_is_kept(reply: str, category: str | None) -> None:
     assert _check(_saying(reply)) == SafetyVerdict(flagged=True, category=category)
