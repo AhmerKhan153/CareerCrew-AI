@@ -127,6 +127,23 @@ Keys in the state store: `run:<id>` (run state), `checkpoints:<id>` (the index: 
 - **Fix:** start Docker Desktop; Settings → Resources → WSL Integration → enable the distro → Apply & Restart.
 - **Prevention:** start Docker Desktop before `make up`; check with `docker version`.
 
+### A sidecar logs `Failed to connect to scheduler host` and then exits
+
+- **Symptom:** `dapr run` (or `make api` / `make worker`) repeats
+  `Failed to connect to scheduler host: ... error reading server preface: connection reset by peer`, then stops
+  with `Failed to init component files (bindings.azure.blobstorage/v1) ... context deadline exceeded`.
+  `docker ps` shows every container as `Up`.
+- **Cause:** the containers are healthy but cannot be reached from WSL. After WSL or Docker Desktop restarts
+  (`wsl --shutdown`, a reboot, waking from sleep), containers that restart by themselves can come up before
+  Docker has set up their published ports. A connection to such a port is accepted and then reset at once.
+  The scheduler message is only the first one printed; the sidecar exits because it cannot reach Azurite for
+  the `files` component. Redis and RabbitMQ may be unreachable in the same way.
+- **Fix:** find the dead ports, then restart those containers (data is kept):
+  `curl -s -o /dev/null -w '%{http_code}\n' http://localhost:58081/healthz` (scheduler; 200 is healthy, 000 is
+  dead), `http://localhost:10000/` (Azurite; 400 is healthy), `http://localhost:15672/` (RabbitMQ; 200).
+  Then `docker restart dapr_scheduler dapr_redis dapr_zipkin dapr_placement` and `docker compose restart`.
+- **Prevention:** after restarting WSL or Docker Desktop, run those two restart commands before `make api`.
+
 ### `localhost:11434` answers with the wrong Ollama
 
 - **Symptom:** `curl http://localhost:11434/api/tags` lists other models (e.g. `gemma2:9b`) and not `qwen3:4b`,
