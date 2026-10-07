@@ -13,6 +13,6 @@ Plan issue $ARGUMENTS. Do not write or change code yet.
    - **Tests and evals** you will write first.
    - **Risks or conflicts** with AGENTS.md or any ADR.
    - **Out of scope**: what you will deliberately not do.
-   - **In .NET terms**: for each file and concept above, the closest ASP.NET Core / C# equivalent, and where it
-     differs (see `docs/context/dotnet-map.md`).
+   - **Explained in detail**: for each file and concept above, what it is, how it works and why this story
+     needs it, in full sentences (see `CLAUDE.md`). No .NET comparisons.
 4. Stop and wait for approval.

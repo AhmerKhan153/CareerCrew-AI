@@ -31,7 +31,7 @@ past failures before it touches anything.
 
 ```mermaid
 flowchart LR
-  I["/next<br/>story from docs/backlog.md"] --> P[Plan<br/>AI proposes, in .NET terms]
+  I["/next<br/>story from docs/backlog.md"] --> P[Plan<br/>AI proposes, explained in detail]
   P --> A{You approve?}
   A -- no, adjust --> P
   A -- yes --> B["/implement<br/>branch + small commits"]

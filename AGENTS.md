@@ -71,7 +71,7 @@ Prefer clarity and good practice over features. When unsure, choose the simpler 
     150 changed lines of non-test code. If a step grows past that, stop and split it before going on.
     Adding a new thing and removing the old one are two commits. Lock files and generated files do not count.
   - Never commit on your own. Leave the step uncommitted and show the developer, before anything else:
-    - **What** changed: the diff, file by file, in plain words (with the .NET equivalent, see `CLAUDE.md`).
+    - **What** changed: the diff, file by file, explained in detail in plain words.
     - **Why** it was needed, and which simpler alternative was rejected.
     - **Where** it sits: each file's path, what that file is for, and how the change connects to the files
       around it (who calls it, what it calls).

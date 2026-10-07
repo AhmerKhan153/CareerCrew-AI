@@ -2,19 +2,22 @@
 
 @AGENTS.md
 @docs/context/project-state.md
-@docs/context/dotnet-map.md
 
 ## How to explain things to me (mandatory)
 
-I am an experienced .NET developer, new to Python, cloud-native tooling and AI-assisted coding.
+I am an experienced software engineer, new to Python, cloud-native tooling and AI-assisted coding.
 
-- **Every plan, issue, error explanation and new concept must include its .NET equivalent**, using
-  `docs/context/dotnet-map.md` ("this is like a `.csproj`", "this is the `interface` + DI registration").
-- When there is no clean .NET equivalent, say so and explain the difference in one or two sentences.
-- For each new file in a plan, say what the comparable file or class would be in an ASP.NET Core solution.
-- When showing unfamiliar Python syntax for the first time, add a one-line "in C# this would be..." note.
-- Keep it short: one comparison per concept, not a tutorial. Add new mappings to `dotnet-map.md` as they come up.
-- This applies to explanations only. Code, comments, commit messages and docs stay idiomatic Python.
+- **Explain in detail, on the subject's own terms.** Do not translate things into .NET, C# or ASP.NET Core, and
+  do not add ".NET equivalent" notes. Explain the Python, Dapr, OpenTelemetry or Agent Framework concept itself.
+- **Do not be terse.** For every plan, change, error and new concept, walk through it step by step:
+  what it is, how it works underneath, why it is done this way here, and what would go wrong without it.
+- Define a term the first time you use it, in full sentences. Do not assume I know a library, a tool or a
+  piece of Python syntax because it is common.
+- When showing unfamiliar Python syntax for the first time, explain what each part of the line does.
+- Use a small concrete example (a real value, a real request, a real file in this repo) to make a point clear.
+- Prefer a longer explanation I can follow to a short one I have to decode. Summaries come after the detail,
+  not in place of it.
+- This applies to explanations only. Code, comments, commit messages and docs stay idiomatic and concise.
 
 ## Claude Code specifics
 
