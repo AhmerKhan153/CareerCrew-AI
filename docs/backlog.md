@@ -108,7 +108,7 @@ whole trace visible.
 - **Refs:** ADR-0008; blueprint `02-tech-ladder.md` (card 7)
 
 ### P2-03 · Profile step with vectors in DocumentDB
-- **Status:** todo
+- **Status:** in-progress
 - **Story:** As the system, I turn a resume into a searchable profile.
 - **Acceptance criteria:**
   - [ ] `DocumentReader` port with a Docling adapter
