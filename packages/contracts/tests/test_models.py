@@ -7,6 +7,8 @@ from careercrew_contracts import (
     JobRequirement,
     JobRequirements,
     MatchReport,
+    ResumeLine,
+    ResumeLineMatch,
     ResumeProfile,
     RunAccepted,
     RunRequest,
@@ -116,3 +118,20 @@ def test_a_safety_verdict_is_a_flag_with_an_optional_short_label() -> None:
     assert SafetyVerdict(flagged=True, category="S1").schema_version == "1"
     with pytest.raises(ValidationError):
         SafetyVerdict(flagged=True, category="x" * 41)
+
+
+def test_a_resume_line_has_a_position_a_section_and_text() -> None:
+    line = ResumeLine(n=7, section="Experience", text="Built REST APIs with FastAPI")
+    assert (line.n, line.section, line.text) == (7, "Experience", "Built REST APIs with FastAPI")
+    assert ResumeLine(n=0, text="Jane Doe").section == ""
+
+
+@pytest.mark.parametrize("fields", [{"n": -1, "text": "x"}, {"n": 0, "text": ""}])
+def test_a_resume_line_needs_a_position_from_zero_and_some_text(fields: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        ResumeLine.model_validate(fields)
+
+
+def test_a_resume_line_match_is_a_line_with_its_score() -> None:
+    match = ResumeLineMatch(line=ResumeLine(n=0, text="Jane Doe"), score=0.55)
+    assert (match.line.n, match.score) == (0, 0.55)
