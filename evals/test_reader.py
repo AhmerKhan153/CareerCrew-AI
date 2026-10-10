@@ -182,6 +182,12 @@ def test_a_flagged_posting_goes_through_the_whole_worker_path_and_succeeds() -> 
         async def get(self, run_id: str) -> RunState | None:
             return saved.get(run_id)
 
+    class NoResume:
+        """This eval is about the posting; the resume is not read."""
+
+        async def profile(self, resume_file: str) -> str:
+            return "not-profiled"
+
     class RecordingSafety(LlamaGuardSafetyCheck):
         verdict: SafetyVerdict | None = None
 
@@ -203,7 +209,7 @@ def test_a_flagged_posting_goes_through_the_whole_worker_path_and_succeeds() -> 
                 ModelInfo(name=settings.model, provider=settings.model_provider),
                 reasoning_effort=settings.model_reasoning_effort,
             )
-            await process_run(run, safety, reader, MemoryStore())
+            await process_run(run, safety, reader, NoResume(), MemoryStore())
             return safety.verdict
 
     verdict = asyncio.run(call())

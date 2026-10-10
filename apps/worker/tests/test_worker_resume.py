@@ -67,6 +67,17 @@ class FakeSafety:
         return SafetyVerdict(flagged=False)
 
 
+class FakeProfiler:
+    """Stands in for reading and storing the resume; remembers the files it was asked for."""
+
+    def __init__(self) -> None:
+        self.files: list[str] = []
+
+    async def profile(self, resume_file: str) -> str:
+        self.files.append(resume_file)
+        return "resume-1"
+
+
 class FakeStore:
     def __init__(self) -> None:
         self.saved: list[RunState] = []
@@ -117,6 +128,7 @@ def _worker(model: FakeModel, run_states: FakeStore, dapr: FakeDaprState) -> Fas
     return create_app(
         reader=model,
         safety=FakeSafety(),
+        profiler=FakeProfiler(),
         run_states=run_states,
         settings=load_settings({}),
         checkpoints=dapr.checkpoints,
@@ -136,7 +148,11 @@ def test_a_worker_killed_mid_run_resumes_from_the_last_checkpoint_after_a_restar
     dapr = FakeDaprState(kill_after=AFTER_PROFILE)
 
     with pytest.raises(WorkerKilled):
-        asyncio.run(process_run(RUN, FakeSafety(), model, run_states, dapr.checkpoints(RUN.run_id)))
+        asyncio.run(
+            process_run(
+                RUN, FakeSafety(), model, FakeProfiler(), run_states, dapr.checkpoints(RUN.run_id)
+            )
+        )
     assert [state.status for state in run_states.saved] == [RunStatus.RUNNING]
     assert model.calls == 1
 
@@ -158,7 +174,11 @@ def test_a_worker_killed_during_the_first_step_reads_the_run_back_from_the_store
     dapr = FakeDaprState(kill_after=1)
 
     with pytest.raises(WorkerKilled):
-        asyncio.run(process_run(RUN, FakeSafety(), model, run_states, dapr.checkpoints(RUN.run_id)))
+        asyncio.run(
+            process_run(
+                RUN, FakeSafety(), model, FakeProfiler(), run_states, dapr.checkpoints(RUN.run_id)
+            )
+        )
     assert model.calls == 0
 
     dapr.kill_after = None
@@ -173,7 +193,11 @@ def test_a_checkpoint_that_is_no_longer_valid_starts_the_run_again(
     model, run_states = FakeModel(), FakeStore()
     dapr = FakeDaprState(kill_after=AFTER_PROFILE)
     with pytest.raises(WorkerKilled):
-        asyncio.run(process_run(RUN, FakeSafety(), model, run_states, dapr.checkpoints(RUN.run_id)))
+        asyncio.run(
+            process_run(
+                RUN, FakeSafety(), model, FakeProfiler(), run_states, dapr.checkpoints(RUN.run_id)
+            )
+        )
     latest = dapr.values[f"checkpoints:{RUN.run_id}"][-1]["checkpoint_id"]
     # As if `ResumeProfile` had gained a required field since the checkpoint was saved.
     message = dapr.values[f"checkpoint:{RUN.run_id}:{latest}"]["messages"]["profile"][0]
@@ -208,7 +232,11 @@ def test_a_worker_killed_after_the_last_step_still_saves_the_result() -> None:
     dapr = FakeDaprState(kill_after=7)
 
     with pytest.raises(WorkerKilled):
-        asyncio.run(process_run(RUN, FakeSafety(), model, run_states, dapr.checkpoints(RUN.run_id)))
+        asyncio.run(
+            process_run(
+                RUN, FakeSafety(), model, FakeProfiler(), run_states, dapr.checkpoints(RUN.run_id)
+            )
+        )
 
     dapr.kill_after = None
     assert _deliver(_worker(model, run_states, dapr)) == {"status": "SUCCESS"}

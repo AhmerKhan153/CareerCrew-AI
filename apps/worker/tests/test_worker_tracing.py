@@ -56,6 +56,17 @@ class FakeSafety:
         return SafetyVerdict(flagged=False)
 
 
+class FakeProfiler:
+    """Stands in for reading and storing the resume; remembers the files it was asked for."""
+
+    def __init__(self) -> None:
+        self.files: list[str] = []
+
+    async def profile(self, resume_file: str) -> str:
+        self.files.append(resume_file)
+        return "resume-1"
+
+
 class FakeStore:
     def __init__(self) -> None:
         self.states: dict[str, RunState] = {}
@@ -88,6 +99,7 @@ def test_a_delivered_run_continues_the_trace_dapr_carried_and_tags_every_span() 
     app = create_app(
         reader=TracedModel(telemetry.tracer("test")),
         safety=FakeSafety(),
+        profiler=FakeProfiler(),
         run_states=FakeStore(),
         settings=load_settings({}),
         telemetry=telemetry,
@@ -130,6 +142,7 @@ def test_dapr_start_up_calls_are_not_traced() -> None:
     app = create_app(
         reader=TracedModel(telemetry.tracer("test")),
         safety=FakeSafety(),
+        profiler=FakeProfiler(),
         run_states=FakeStore(),
         settings=load_settings({}),
         telemetry=telemetry,
@@ -232,6 +245,7 @@ def test_a_delivery_with_a_forged_run_id_tags_nothing() -> None:
     app = create_app(
         reader=TracedModel(telemetry.tracer("test")),
         safety=FakeSafety(),
+        profiler=FakeProfiler(),
         run_states=FakeStore(),
         settings=load_settings({}),
         telemetry=telemetry,

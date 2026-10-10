@@ -88,21 +88,26 @@ def test_run_state_rejects_unknown_fields() -> None:
 
 
 def test_workflow_step_messages_carry_the_run_id_and_version() -> None:
-    profile = ResumeProfile(run_id="abc", resume_file="resumes/me.pdf")
     report = MatchReport(run_id="abc")
     draft = TailorDraft(run_id="abc", round=1)
     verdict = CriticVerdict(run_id="abc", round=1, approved=True)
 
-    for message in (profile, report, draft, verdict):
+    for message in (report, draft, verdict):
         assert message.schema_version == "1"
         assert message.run_id == "abc"
-    assert (profile.lines, report.met, report.gaps, draft.text, verdict.rejected_lines) == (
-        [],
-        [],
-        [],
-        "",
-        [],
-    )
+    assert (report.met, report.gaps, draft.text, verdict.rejected_lines) == ([], [], "", [])
+
+
+def test_a_resume_profile_points_at_the_stored_resume_and_carries_no_lines() -> None:
+    profile = ResumeProfile(run_id="abc", resume_file="resumes/me.docx", resume_id="9f2c")
+
+    assert (profile.schema_version, profile.run_id, profile.resume_id) == ("2", "abc", "9f2c")
+    with pytest.raises(ValidationError):
+        ResumeProfile(run_id="abc", resume_file="resumes/me.docx", resume_id="")
+    with pytest.raises(ValidationError):
+        ResumeProfile.model_validate(
+            {"run_id": "abc", "resume_file": "r.docx", "resume_id": "9f2c", "lines": ["x"]}
+        )
 
 
 @pytest.mark.parametrize("round_number", [0, -1])

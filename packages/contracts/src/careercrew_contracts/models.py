@@ -97,12 +97,16 @@ class ResumeLineMatch(_Contract):
 
 
 class ResumeProfile(_Contract):
-    """What the Profile step returns. Placeholder shape until P2-03 fills in the profile."""
+    """What the Profile step returns: where the resume's lines are, not the lines themselves.
 
-    schema_version: Literal["1"] = "1"
+    Later steps look lines up in the resume store by `resume_id`, so no resume text travels
+    between steps or into checkpoints.
+    """
+
+    schema_version: Literal["2"] = "2"
     run_id: str
     resume_file: str = Field(min_length=1)
-    lines: list[str] = Field(default_factory=list, description="Resume lines; untrusted text.")
+    resume_id: str = Field(min_length=1, description="The resume's key in the resume store.")
 
 
 class MatchReport(_Contract):
