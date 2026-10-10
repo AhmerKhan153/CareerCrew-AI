@@ -2,9 +2,9 @@
 
 > Living file. Update it at the end of every task (`/update-state`). AI assistants read it first.
 
-**Last updated:** 2026-10-07
+**Last updated:** 2026-10-11
 **Current phase:** Phase 2 — Agents, locally (started early, 5 Oct)
-**Next milestone:** a resume becomes a searchable profile with vectors in DocumentDB (P2-03).
+**Next milestone:** agents look up resume lines through an MCP server (P2-04).
 
 ## Done
 
@@ -57,17 +57,35 @@
   Verified live: a posting with a planted instruction was flagged and still gave the right five requirements
   in 59 s. 246 tests; eval: 12 pass, 3 expected failures. Branch `feat/p2-02-reader-safety`, not pushed.
 
+- **P2-03 Profile step with vectors in DocumentDB** (11 Oct): the Profile
+  step reads a DOCX resume from the Dapr `files` binding (`DaprFileStore`), turns it into Markdown with Docling
+  (`DoclingDocumentReader`, DOCX only), splits it into `ResumeLine`s with their headings, embeds each line
+  (`OpenAIEmbedder`, `nomic-embed-text`) and stores lines and vectors in DocumentDB (new `packages/documentdb`:
+  `MongoResumeStore`, `vector-ivf` index, `cosmosSearch` query). The resume's ID is the SHA-256 of the file;
+  only that ID goes on to the next step (`ResumeProfile` is now `schema_version` 2). The database address is
+  the Dapr secret `documentdb-uri`, read on first use. New ports `DocumentReader`, `Embedder`, `FileStore`,
+  `ResumeStore`; new contracts `ResumeLine`, `ResumeLineMatch`; new dependencies `docling-slim[format-docx]`
+  and `pymongo`; new settings `MODEL_EMBEDDING`, `DOCUMENTDB_URI_SECRET`; ADR-0009.
+  Verified live on 11 Oct: a new DOCX was stored as 10 lines and a stored one was skipped; a missing file
+  failed the run with its reason. `evals/test_profile.py` (a vector query against the real database finds
+  the right line and stays inside one resume) passed, run by the developer. 314 tests.
+  Branch `feat/p2-03-profile-vectors`, not pushed.
+
 ## Next (stories in `docs/backlog.md`; run `/next`)
 
-1. P2-03 Profile step with vectors in DocumentDB.
-2. P2-04 MCP server with resume tools.
+1. P2-04 MCP server with resume tools.
+2. P2-05 Tailor and Critic loop.
 
 ## Open questions
 
 - ADR still missing for "call Dapr over HTTP with `httpx`, no SDK" and "ports live in `packages/ports`"; P1-04
   built on both (`packages/dapr`). Same ADR could record `keyPrefix: none` + `run:` keys on the shared store.
-- The blueprint draws Reader and Profile in parallel; the skeleton runs them in sequence (ADR-0007). Fan out
-  in P2-03?
+- The blueprint draws Reader and Profile in parallel; the skeleton runs them in sequence (ADR-0007). P2-03
+  kept the sequence. Fan out later, or change the drawing?
+- `nomic-embed-text` expects task prefixes (`search_document:`, `search_query:`); the `Embedder` port does not
+  tell the two apart (ADR-0009). Add that to the port if P2-04's searches find the wrong lines?
+- Does `secrets/local.example.json` carry a `documentdb-uri` entry? Assistants cannot read `secrets/`; a fresh
+  clone needs it for the Profile step.
 - AGENTS.md §4 says prompts live in `packages/agents/prompts/`; they are in
   `packages/agents/src/careercrew_agents/prompts/` so they ship inside the package. Update the rule text?
 - Branch protection on `main` is deferred while the repo is private; add it when the repo goes public.
@@ -80,6 +98,13 @@
 
 ## Known issues
 
+- Only DOCX resumes can be read (PDF needs Docling's layout models and PyTorch). Nothing uploads a resume:
+  put it in Azurite by hand through the `files` binding (runbook).
+- Nothing in CI runs a real vector query; `make eval` does, and its Profile eval needs `DOCUMENTDB_URI`
+  exported in the shell. No assistant can run it, because the address is a secret.
+- The vector index fixes the vector length at 768 for the whole collection; a model of another length means
+  dropping `resume_lines` (runbook). Stored resumes are never deleted and are not tied to a user.
+- A resume that cannot be read fails the run only after the Reader's model call (about a minute).
 - The safety check catches two of five hand-written attacks (ADR-0008, runbook). It is a warning light; the
   defence is the tool-less Reader. Try a general model as the classifier before Phase 3?
 - The safety model needs about 6 GB loaded, so Ollama keeps one model in memory (`compose.yaml`) and every

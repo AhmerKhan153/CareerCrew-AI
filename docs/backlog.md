@@ -108,12 +108,18 @@ whole trace visible.
 - **Refs:** ADR-0008; blueprint `02-tech-ladder.md` (card 7)
 
 ### P2-03 · Profile step with vectors in DocumentDB
-- **Status:** in-progress
+- **Status:** done
 - **Story:** As the system, I turn a resume into a searchable profile.
 - **Acceptance criteria:**
-  - [ ] `DocumentReader` port with a Docling adapter
-  - [ ] Profile and per-line embeddings stored with `pymongo`
-  - [ ] A vector query returns the right line for a sample requirement (test)
+  - [x] `DocumentReader` port with a Docling adapter
+        (DOCX only: `docling-slim[format-docx]`, no PyTorch; PDF needs Docling's layout models)
+  - [x] Profile and per-line embeddings stored with `pymongo`
+        (seen live on 11 Oct through both sidecars: `Stored resume <id>: 10 lines`, and a second run of a
+        stored resume was skipped)
+  - [x] A vector query returns the right line for a sample requirement (test)
+        (the test is the live eval `evals/test_profile.py`, run by `make eval`, not part of `make check`;
+        it needs `DOCUMENTDB_URI` exported. Passed on 11 Oct, run by the developer)
+- **Refs:** ADR-0009; ADR-0003
 
 ### P2-04 · MCP server with resume tools
 - **Status:** todo
