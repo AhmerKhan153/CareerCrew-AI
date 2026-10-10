@@ -170,6 +170,30 @@ def test_search_asks_for_the_closest_lines_of_one_resume() -> None:
     assert project["$project"]["score"] == {"$meta": "searchScore"}
 
 
+def test_get_line_reads_one_line_by_its_key() -> None:
+    database = FakeDatabase()
+    database["resume_lines"].found = {
+        "_id": f"{RESUME_ID}:1",
+        "n": 1,
+        "section": "Experience",
+        "text": "Built REST APIs with FastAPI",
+    }
+
+    assert _run(_store(database).get_line(RESUME_ID, 1)) == LINES[1]
+    assert database.log == [
+        (
+            "resume_lines",
+            "find_one",
+            {"_id": f"{RESUME_ID}:1"},
+            {"n": 1, "section": 1, "text": 1},
+        )
+    ]
+
+
+def test_get_line_is_none_for_a_line_that_is_not_stored() -> None:
+    assert _run(_store(FakeDatabase()).get_line(RESUME_ID, 99)) is None
+
+
 def test_a_driver_error_becomes_a_store_error_that_names_only_its_type() -> None:
     database = FakeDatabase()
     for collection in database.collections.values():
@@ -180,6 +204,7 @@ def test_a_driver_error_becomes_a_store_error_that_names_only_its_type() -> None
         store.has(RESUME_ID, MODEL),
         store.save(RESUME_ID, "resumes/me.docx", MODEL, LINES, VECTORS),
         store.search(RESUME_ID, [0.1], k=1),
+        store.get_line(RESUME_ID, 0),
     ):
         with pytest.raises(ResumeStoreError, match="ServerSelectionTimeoutError") as raised:
             _run(work)
@@ -191,7 +216,10 @@ def test_a_stored_line_that_is_not_valid_is_a_store_error_without_its_text() -> 
     database = FakeDatabase()
     database["resume_lines"].results = [{"n": 1, "section": "", "text": "", "score": 0.5}]
 
-    with pytest.raises(ResumeStoreError, match="not a valid ResumeLine") as raised:
-        _run(_store(database).search(RESUME_ID, [0.1], k=1))
+    database["resume_lines"].found = {"n": 1, "section": ""}
+    store = _store(database)
 
-    assert raised.value.__cause__ is None
+    for work in (store.search(RESUME_ID, [0.1], k=1), store.get_line(RESUME_ID, 1)):
+        with pytest.raises(ResumeStoreError, match="not a valid ResumeLine") as raised:
+            _run(work)
+        assert raised.value.__cause__ is None

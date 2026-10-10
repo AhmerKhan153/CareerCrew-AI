@@ -44,3 +44,10 @@ class ResumeStore(Protocol):
         Raises `ResumeStoreError` when the store cannot be reached.
         """
         ...
+
+    async def get_line(self, resume_id: str, n: int) -> ResumeLine | None:
+        """Return line `n` of the resume, or None when there is no such resume or line.
+
+        Raises `ResumeStoreError` when the store cannot be reached.
+        """
+        ...
