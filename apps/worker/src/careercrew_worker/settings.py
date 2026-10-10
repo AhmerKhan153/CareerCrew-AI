@@ -14,12 +14,17 @@ class Settings:
     pubsub: str
     jobs_topic: str
     statestore: str
+    files: str
+    secrets: str
     model_provider: str
     model_base_url: str
     model: str
     model_reasoning_effort: str | None
     safety_model: str
+    embedding_model: str
     model_timeout_seconds: float
+    documentdb_database: str
+    documentdb_uri_secret: str
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
@@ -30,12 +35,18 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         pubsub=source.get("DAPR_PUBSUB", "jobs"),
         jobs_topic=source.get("JOBS_TOPIC", "runs"),
         statestore=source.get("DAPR_STATESTORE", "statestore"),
+        files=source.get("DAPR_FILES", "files"),
+        secrets=source.get("DAPR_SECRETS", "secrets"),
         model_provider=source.get("MODEL_PROVIDER", "ollama"),
         model_base_url=source.get("MODEL_BASE_URL", "http://localhost:11434/v1"),
         model=source.get("MODEL_READER", "qwen3:4b"),
         model_reasoning_effort=source.get("MODEL_REASONING_EFFORT", "").strip() or None,
         safety_model=source.get("MODEL_SAFETY", "careercrew-guard"),
+        embedding_model=source.get("MODEL_EMBEDDING", "nomic-embed-text"),
         model_timeout_seconds=_seconds(source.get("MODEL_TIMEOUT_SECONDS", "300")),
+        documentdb_database=source.get("DOCUMENTDB_DATABASE", "careercrew"),
+        # The name of the secret that holds the address, never the address itself.
+        documentdb_uri_secret=source.get("DOCUMENTDB_URI_SECRET", "documentdb-uri"),
     )
 
 
