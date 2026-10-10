@@ -9,13 +9,15 @@ dependencies = [
   "careercrew-contracts",
   "careercrew-dapr",
   "careercrew-documentdb",
+  "careercrew-models",
   "careercrew-ports",
   "careercrew-telemetry",
   "docling-slim[format-docx]>=2.137,<3",   # DOCX only: no PyTorch, no model downloads
   "fastapi>=0.142",
   "httpx>=0.27",
-  "httpx2>=2.13",
+  "mcp>=2.3,<3",   # the MCP client for the resume tools
   "openai>=3.0",
+  "pydantic>=2.8",
   "uvicorn>=0.30",
 ]
 
@@ -31,5 +33,6 @@ careercrew-agents = { workspace = true }
 careercrew-contracts = { workspace = true }
 careercrew-dapr = { workspace = true }
 careercrew-documentdb = { workspace = true }
+careercrew-models = { workspace = true }
 careercrew-ports = { workspace = true }
 careercrew-telemetry = { workspace = true }

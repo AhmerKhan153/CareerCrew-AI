@@ -11,15 +11,17 @@ from careercrew_contracts import (
     Importance,
     JobRequirement,
     JobRequirements,
+    MatchReport,
     RunRequest,
     RunState,
     SafetyVerdict,
 )
+from careercrew_models import open_model_client
 from careercrew_ports import ChatModelError
 from careercrew_telemetry import RUN_ID_ATTRIBUTE, Telemetry, Tracer
 from careercrew_telemetry.testing import in_memory_telemetry
 from careercrew_worker.main import create_app
-from careercrew_worker.model import agent_chat_client, open_model_client
+from careercrew_worker.model import agent_chat_client
 from careercrew_worker.settings import load_settings
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -67,6 +69,15 @@ class FakeProfiler:
         return "resume-1"
 
 
+class FakeMatcher:
+    """Stands in for searching the resume: every requirement is a gap."""
+
+    async def match(self, requirements: JobRequirements, resume_id: str) -> MatchReport:
+        return MatchReport(
+            run_id=requirements.run_id, resume_id=resume_id, gaps=requirements.requirements
+        )
+
+
 class FakeStore:
     def __init__(self) -> None:
         self.states: dict[str, RunState] = {}
@@ -100,6 +111,7 @@ def test_a_delivered_run_continues_the_trace_dapr_carried_and_tags_every_span() 
         reader=TracedModel(telemetry.tracer("test")),
         safety=FakeSafety(),
         profiler=FakeProfiler(),
+        matcher=FakeMatcher(),
         run_states=FakeStore(),
         settings=load_settings({}),
         telemetry=telemetry,
@@ -143,6 +155,7 @@ def test_dapr_start_up_calls_are_not_traced() -> None:
         reader=TracedModel(telemetry.tracer("test")),
         safety=FakeSafety(),
         profiler=FakeProfiler(),
+        matcher=FakeMatcher(),
         run_states=FakeStore(),
         settings=load_settings({}),
         telemetry=telemetry,
@@ -246,6 +259,7 @@ def test_a_delivery_with_a_forged_run_id_tags_nothing() -> None:
         reader=TracedModel(telemetry.tracer("test")),
         safety=FakeSafety(),
         profiler=FakeProfiler(),
+        matcher=FakeMatcher(),
         run_states=FakeStore(),
         settings=load_settings({}),
         telemetry=telemetry,

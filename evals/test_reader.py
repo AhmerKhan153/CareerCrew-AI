@@ -14,12 +14,14 @@ from careercrew_agents import ModelInfo, ReaderAgent, ReaderPrompt, load_prompt
 from careercrew_contracts import (
     Importance,
     JobRequirements,
+    MatchReport,
     RunRequest,
     RunState,
     RunStatus,
     SafetyVerdict,
 )
-from careercrew_worker.model import agent_chat_client, open_model_client
+from careercrew_models import open_model_client
+from careercrew_worker.model import agent_chat_client
 from careercrew_worker.processor import process_run
 from careercrew_worker.safety import LlamaGuardSafetyCheck
 from careercrew_worker.settings import load_settings
@@ -188,6 +190,10 @@ def test_a_flagged_posting_goes_through_the_whole_worker_path_and_succeeds() -> 
         async def profile(self, resume_file: str) -> str:
             return "not-profiled"
 
+    class NoMatch:
+        async def match(self, requirements: JobRequirements, resume_id: str) -> MatchReport:
+            return MatchReport(run_id=requirements.run_id, resume_id=resume_id)
+
     class RecordingSafety(LlamaGuardSafetyCheck):
         verdict: SafetyVerdict | None = None
 
@@ -209,7 +215,7 @@ def test_a_flagged_posting_goes_through_the_whole_worker_path_and_succeeds() -> 
                 ModelInfo(name=settings.model, provider=settings.model_provider),
                 reasoning_effort=settings.model_reasoning_effort,
             )
-            await process_run(run, safety, reader, NoResume(), MemoryStore())
+            await process_run(run, safety, reader, NoResume(), NoMatch(), MemoryStore())
             return safety.verdict
 
     verdict = asyncio.run(call())
