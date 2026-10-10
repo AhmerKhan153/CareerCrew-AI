@@ -12,3 +12,9 @@ Unit tests replay these files; they never call a live model (AGENTS.md §5). All
 - `embeddings.json`: the reply of `nomic-embed-text` to `["Jane Doe", "Built REST APIs with FastAPI"]`
   (`POST /v1/embeddings`, `encoding_format: float`), recorded on 2026-10-10. Each vector is cut from 768
   numbers to its first 4 to keep the file readable; nothing else was changed.
+
+# Sample documents
+
+- `sample_resume.docx`: a made-up resume (no real person) with a title, four headings and eleven lines,
+  written with `python-docx` on 2026-10-10. Open it in Word to see what the Reader tests and the
+  integration test work on.
