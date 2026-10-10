@@ -13,6 +13,7 @@ Add an entry every time something new breaks. Format: **Symptom → Cause → Fi
 | RabbitMQ queues | `http://localhost:15672` (guest / guest, local only) |
 | Model server | `curl http://localhost:11434/api/tags` |
 | A run's saved state | `curl http://localhost:8000/runs/<run_id>`, or `docker exec dapr_redis redis-cli hgetall run:<run_id>` |
+| Was a resume stored | Worker terminal: `Stored resume <resume_id>: <n> lines`, or `is already stored; not reading it again` |
 | Is the Worker subscribed | Worker terminal: `app is subscribed to the following topics: [[runs]] through pubsub=jobs` |
 
 ## How to find a run's trace
@@ -31,6 +32,7 @@ Add an entry every time something new breaks. Format: **Symptom → Cause → Fi
    | `step <name>` | `careercrew-worker` | One workflow step (`reader`, `profile`, `match`, `tailor`, `critic`, `approve`) |
    | `safety check` | `careercrew-worker` | The safety model's verdict on the posting: `careercrew.safety.flagged` is true or false |
    | `chat <model>` | `careercrew-worker` | The model call: duration, `gen_ai.usage.*` token counts, `error.type` |
+   | `embeddings <model>` | `careercrew-worker` | The resume's lines being turned into vectors; absent when the resume was already stored |
 
 4. What a broken trace means:
    - It ends at `/v1.0/publish/jobs/runs`: the Worker never received the run (see "A run stays `queued` forever").
@@ -62,7 +64,80 @@ Keys in the state store: `run:<id>` (run state), `checkpoints:<id>` (the index: 
 `{checkpoint_id, workflow_name}` entry per checkpoint, oldest first) and `checkpoint:<id>:<checkpoint_id>`
 (one when the run starts and one after each step, plain JSON). See ADR-0007.
 
+## How to put a resume in the local file store
+
+`POST /runs` takes the name of a file that is already in the `files` store; nothing uploads one yet. Locally
+the store is the `careercrew` container in Azurite, reached through the Dapr `files` binding.
+
+1. Start `make worker` (any sidecar with the `files` component will do; the Worker's listens on 3501).
+2. Send the file, Base64-encoded, with the name the run will use:
+
+   ```bash
+   printf '{"operation":"create","metadata":{"blobName":"resumes/sample_resume.docx"},"data":"%s"}' \
+     "$(base64 -w0 apps/worker/tests/fixtures/sample_resume.docx)" |
+     curl -X POST http://localhost:3501/v1.0/bindings/files -H 'content-type: application/json' --data-binary @-
+   ```
+
+   The reply names the blob. The same call with `"operation":"get"` and no `data` returns the file's bytes.
+3. Post a run with `"resume_file": "resumes/sample_resume.docx"`. The Worker prints
+   `Stored resume <resume_id>: 9 lines` the first time and `is already stored; not reading it again` after
+   that: the resume's ID is the SHA-256 of the file's bytes, so a changed file is a new resume.
+   (Verified on 11 Oct: a new file was stored as 10 lines; the sample, stored earlier, was skipped.)
+
+To check that stored lines can be found by meaning, export `DOCUMENTDB_URI` (see `.env.example`) and run
+`uv run pytest evals/test_profile.py`. It uses its own database, `careercrew_eval`, and drops it afterwards.
+
 ## Known issues
+
+### A run fails with `The resume file was not found`, `Only DOCX files can be read for now` or `The resume has no lines of text`
+
+- **Symptom:** the run's state is `failed` with one of these errors, or with one of the others listed here.
+- **Cause:** the Profile step could not turn `resume_file` into lines. `not found`: no file of that name is in
+  the `files` store; this comes first, so a `.pdf` name that was never uploaded says this too. `Only DOCX`: the
+  name does not end in `.docx` (PDF needs Docling's layout models, which are not installed).
+  `The file is larger than 5242880 bytes`: over the 5 MB limit. `The file is not a DOCX document that can be
+  read`: the bytes are something else under a `.docx` name. `The file has no text`: an empty document.
+  `The resume has no lines of text`: the document has only headings. `The resume has more than 400 lines`:
+  not a resume.
+- **Fix:** upload the file under the name the run uses (see "How to put a resume in the local file store");
+  save a PDF as DOCX first.
+- **Prevention:** none yet; an upload endpoint that checks the format comes with the web app.
+
+### A run fails with `Dapr refused to read the secret documentdb-uri` or `Could not store resume <id>: ...`
+
+- **Symptom:** the run's state is `failed` with one of these errors, or with `Could not look up resume <id>: ...`.
+  The Reader's model call was made first, so the run took a minute before failing.
+- **Cause:** the Worker connects to DocumentDB when the first run needs it, with an address it reads from the
+  Dapr `secrets` store. `refused to read the secret` or `is empty or not text`: `secrets/local.json` has no
+  `documentdb-uri` entry (a file made before P2-03), or `DOCUMENTDB_URI_SECRET` names another one.
+  `ServerSelectionTimeoutError`: the database is not reachable (`docker compose ps documentdb`), or the address
+  lacks `tls=true&tlsAllowInvalidCertificates=true`. `OperationFailure`: the database refused the command, most
+  often a wrong user or password. Only the error's type is shown, because the driver's message can quote the
+  address.
+- **Fix:** make sure `secrets/local.json` has a `documentdb-uri` entry: the whole `mongodb://` address of the
+  local DocumentDB, with its user and password and the two TLS options. Restart `make worker` (the sidecar
+  reads the file at start) and post the run again; nothing is retried by itself.
+- **Prevention:** `make setup` only copies `secrets/local.example.json` when `secrets/local.json` does not
+  exist, so a new secret has to be added to an existing file by hand.
+
+### Storing a resume fails after `MODEL_EMBEDDING` was changed
+
+- **Symptom:** expected, not seen yet: `Could not store resume <id>: OperationFailure` for every new resume
+  after switching to an embedding model whose vectors have another length.
+- **Cause:** the vector index on `resume_lines` is created with the length of the first vector ever stored
+  (768 for `nomic-embed-text`) and is shared by every resume. A model of the same length needs nothing: each
+  resume is embedded again on its next run, because the profile records which model made its vectors.
+- **Fix:** drop the `resume_lines` collection (or its `vector` index) in the `careercrew` database; resumes are
+  stored again on their next run.
+- **Prevention:** treat a change of embedding model as a data migration (ADR-0009).
+
+### A run fails with `Could not reach the embedding model` or `The embedding model refused the call: HTTP 404`
+
+- **Symptom:** the run's state is `failed` with one of these errors after the Reader finished.
+- **Cause:** `HTTP 404`: `nomic-embed-text` is not pulled, or `MODEL_EMBEDDING` names a model the server does
+  not have. `APIConnectionError`: Ollama is down or the wrong one answers (see that entry).
+- **Fix:** `make models`; check `curl http://localhost:11434/api/tags`.
+- **Prevention:** run `make models` after changing any `MODEL_*` setting.
 
 ### A restarted run starts from the first step again
 
