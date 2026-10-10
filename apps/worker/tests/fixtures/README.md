@@ -15,6 +15,6 @@ Unit tests replay these files; they never call a live model (AGENTS.md §5). All
 
 # Sample documents
 
-- `sample_resume.docx`: a made-up resume (no real person) with a title, four headings and eleven lines,
-  written with `python-docx` on 2026-10-10. Open it in Word to see what the Reader tests and the
-  integration test work on.
+- `sample_resume.docx`: a made-up resume (no real person) with a title, five headings and nine lines,
+  written with `python-docx` on 2026-10-10. Open it in Word to see what the document reader's tests and
+  the live eval (`evals/test_profile.py`) work on.
