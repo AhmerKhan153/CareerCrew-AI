@@ -6,7 +6,9 @@ from careercrew_contracts import (
     Importance,
     JobRequirement,
     JobRequirements,
+    LineEvidence,
     MatchReport,
+    RequirementMatch,
     ResumeLine,
     ResumeLineMatch,
     ResumeProfile,
@@ -88,14 +90,42 @@ def test_run_state_rejects_unknown_fields() -> None:
 
 
 def test_workflow_step_messages_carry_the_run_id_and_version() -> None:
-    report = MatchReport(run_id="abc")
     draft = TailorDraft(run_id="abc", round=1)
     verdict = CriticVerdict(run_id="abc", round=1, approved=True)
 
-    for message in (report, draft, verdict):
+    for message in (draft, verdict):
         assert message.schema_version == "1"
         assert message.run_id == "abc"
-    assert (report.met, report.gaps, draft.text, verdict.rejected_lines) == ([], [], "", [])
+    assert (draft.text, verdict.rejected_lines) == ("", [])
+
+
+def test_a_match_report_sorts_requirements_into_met_with_evidence_and_gaps() -> None:
+    python = JobRequirement(requirement="Python", importance=Importance.MUST)
+    bicep = JobRequirement(requirement="Bicep", importance=Importance.NICE)
+    report = MatchReport(
+        run_id="abc",
+        resume_id="9f2c",
+        met=[RequirementMatch(requirement=python, evidence=[LineEvidence(n=6, score=0.71)])],
+        gaps=[bicep],
+    )
+
+    assert (report.schema_version, report.run_id, report.resume_id) == ("2", "abc", "9f2c")
+    assert report.met[0].evidence[0] == LineEvidence(n=6, score=0.71)
+    assert report.gaps == [bicep]
+    assert MatchReport(run_id="abc", resume_id="9f2c").met == []
+
+
+def test_a_met_requirement_needs_evidence_and_evidence_never_carries_text() -> None:
+    python = JobRequirement(requirement="Python", importance=Importance.MUST)
+
+    with pytest.raises(ValidationError):
+        RequirementMatch(requirement=python, evidence=[])
+    with pytest.raises(ValidationError):
+        LineEvidence.model_validate({"n": 6, "score": 0.71, "text": "Python, Docker"})
+    with pytest.raises(ValidationError):
+        LineEvidence(n=-1, score=0.71)
+    with pytest.raises(ValidationError):
+        MatchReport(run_id="abc", resume_id="")
 
 
 def test_a_resume_profile_points_at_the_stored_resume_and_carries_no_lines() -> None:

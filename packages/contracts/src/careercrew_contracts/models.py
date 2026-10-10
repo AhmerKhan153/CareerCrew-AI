@@ -109,13 +109,38 @@ class ResumeProfile(_Contract):
     resume_id: str = Field(min_length=1, description="The resume's key in the resume store.")
 
 
-class MatchReport(_Contract):
-    """What the Match step returns. Placeholder shape until P2-04 adds the evidence."""
+class LineEvidence(_Contract):
+    """A pointer to a resume line that supports a requirement: its position, never its text."""
 
-    schema_version: Literal["1"] = "1"
+    n: int = Field(ge=0, description="The line's position in the resume, from 0.")
+    score: float = Field(description="Similarity to the requirement; higher is closer.")
+
+
+class RequirementMatch(_Contract):
+    """A requirement with the resume lines closest in meaning to it, closest first.
+
+    Close in meaning is not proof: a line on the same subject can say something else.
+    """
+
+    requirement: JobRequirement
+    evidence: list[LineEvidence] = Field(min_length=1)
+
+
+class MatchReport(_Contract):
+    """What the Match step returns: every requirement is either met, with evidence, or a gap.
+
+    "Met" means some line is close enough in meaning; the evidence is there to be checked.
+    It points at lines of the resume `resume_id`; whoever needs their words asks the resume
+    tools, so no resume text travels between steps or into checkpoints.
+    """
+
+    schema_version: Literal["2"] = "2"
     run_id: str
-    met: list[str] = Field(default_factory=list, description="Requirements the resume proves.")
-    gaps: list[str] = Field(default_factory=list, description="Requirements with no evidence.")
+    resume_id: str = Field(min_length=1, description="The resume the evidence points into.")
+    met: list[RequirementMatch] = Field(default_factory=list)
+    gaps: list[JobRequirement] = Field(
+        default_factory=list, description="Requirements with no line close enough."
+    )
 
 
 class TailorDraft(_Contract):
