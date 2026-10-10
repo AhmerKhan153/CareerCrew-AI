@@ -1,8 +1,8 @@
 """A `ResumeStore` that connects on first use.
 
-The database address is a secret the Worker reads from its Dapr sidecar. At start-up the
-sidecar may not be ready yet, so the connection is made when the first run needs it; a run
-that cannot get it fails with the reason, and the next run tries again.
+The database address is a secret a service reads from its Dapr sidecar. At start-up the
+sidecar may not be ready yet, so the connection is made when the first call needs it; a call
+that cannot get it fails with the reason, and the next call tries again.
 """
 
 import asyncio
@@ -47,3 +47,6 @@ class LazyResumeStore:
         self, resume_id: str, vector: Sequence[float], k: int
     ) -> list[ResumeLineMatch]:
         return await (await self._connected()).search(resume_id, vector, k)
+
+    async def get_line(self, resume_id: str, n: int) -> ResumeLine | None:
+        return await (await self._connected()).get_line(resume_id, n)

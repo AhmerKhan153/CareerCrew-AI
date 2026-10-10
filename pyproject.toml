@@ -10,6 +10,8 @@ dependencies = [
   "careercrew-contracts",
   "careercrew-dapr",
   "careercrew-documentdb",
+  "careercrew-mcp",
+  "careercrew-models",
   "careercrew-ports",
   "careercrew-telemetry",
   "careercrew-worker",
@@ -36,6 +38,8 @@ careercrew-api = { workspace = true }
 careercrew-contracts = { workspace = true }
 careercrew-dapr = { workspace = true }
 careercrew-documentdb = { workspace = true }
+careercrew-mcp = { workspace = true }
+careercrew-models = { workspace = true }
 careercrew-ports = { workspace = true }
 careercrew-telemetry = { workspace = true }
 careercrew-worker = { workspace = true }
@@ -54,6 +58,8 @@ known-first-party = [
   "careercrew_contracts",
   "careercrew_dapr",
   "careercrew_documentdb",
+  "careercrew_mcp",
+  "careercrew_models",
   "careercrew_ports",
   "careercrew_telemetry",
   "careercrew_worker",
@@ -67,13 +73,15 @@ known-first-party = [
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-mypy_path = "packages/contracts/src:packages/ports/src:packages/dapr/src:packages/documentdb/src:packages/agents/src:packages/telemetry/src:apps/api/src:apps/worker/src"
+mypy_path = "packages/contracts/src:packages/ports/src:packages/dapr/src:packages/documentdb/src:packages/models/src:packages/agents/src:packages/telemetry/src:apps/api/src:apps/mcp/src:apps/worker/src"
 packages = [
   "careercrew_agents",
   "careercrew_api",
   "careercrew_contracts",
   "careercrew_dapr",
   "careercrew_documentdb",
+  "careercrew_mcp",
+  "careercrew_models",
   "careercrew_ports",
   "careercrew_telemetry",
   "careercrew_worker",

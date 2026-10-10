@@ -6,8 +6,8 @@ import httpx2
 import pytest
 
 from careercrew_contracts import SafetyVerdict
+from careercrew_models import open_model_client
 from careercrew_ports import SafetyCheckError
-from careercrew_worker.model import open_model_client
 from careercrew_worker.safety import MAX_VERDICT_TOKENS, LlamaGuardSafetyCheck
 
 FIXTURES = Path(__file__).parent / "fixtures"

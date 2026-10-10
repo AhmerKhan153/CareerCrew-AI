@@ -5,11 +5,10 @@ from pathlib import Path
 import httpx2
 import pytest
 
+from careercrew_models import OpenAIEmbedder, open_model_client
 from careercrew_ports import EmbeddingError
 from careercrew_telemetry import Telemetry
 from careercrew_telemetry.testing import in_memory_telemetry
-from careercrew_worker.embeddings import OpenAIEmbedder
-from careercrew_worker.model import open_model_client
 
 FIXTURES = Path(__file__).parent / "fixtures"
 RECORDED = json.loads((FIXTURES / "embeddings.json").read_text(encoding="utf-8"))
