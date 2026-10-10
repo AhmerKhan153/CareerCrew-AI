@@ -4,7 +4,7 @@
 
 **Last updated:** 2026-10-11
 **Current phase:** Phase 2 — Agents, locally (started early, 5 Oct)
-**Next milestone:** agents look up resume lines through an MCP server (P2-04).
+**Next milestone:** a tailored resume with no invented claims: the Tailor and Critic loop (P2-05).
 
 ## Done
 
@@ -71,10 +71,24 @@
   the right line and stays inside one resume) passed, run by the developer. 314 tests.
   Branch `feat/p2-03-profile-vectors`, not pushed.
 
+- **P2-04 MCP server with resume tools** (11 Oct): new service
+  `apps/mcp` on the official `mcp` SDK 2.3 (`make mcp`, `http://localhost:8002/mcp`, own Dapr sidecar) with two
+  read-only tools, `search_resume` and `get_resume_line`; one `POST /mcp` is one call, no session. The Match
+  step is real: `ResumeMatcher` calls `search_resume` for each requirement through the new `ResumeTools` port
+  (`McpResumeTools` in the Worker) and a line scoring `MATCH_MIN_SCORE` (0.55) or more is evidence.
+  `MatchReport` is `schema_version` 2: met with evidence as line number and score, never text, and gaps.
+  Shared code left the Worker: new `packages/models` (`open_model_client`, `OpenAIEmbedder`);
+  `LazyResumeStore` and `resume_store_from_secret` in `packages/documentdb`; `ResumeStore.get_line`. New
+  dependency `mcp`; new settings `MCP_URL`, `MCP_TIMEOUT_SECONDS`, `MATCH_MIN_SCORE`, `MCP_ALLOWED_HOSTS`;
+  ADR-0010. Verified live: a run found 4 of 5 requirements met with the right lines and its checkpoint holds
+  no resume text; with the MCP server down the run fails with its reason; the developer tried the tools in MCP
+  Inspector. One tool call takes 13 ms (`get_resume_line`) to 40 ms (`search_resume`). 391 tests; eval: 14 pass, 1 expected
+  failure. Branch `feat/p2-04-mcp-server` (on top of P2-03's branch), not pushed.
+
 ## Next (stories in `docs/backlog.md`; run `/next`)
 
-1. P2-04 MCP server with resume tools.
-2. P2-05 Tailor and Critic loop.
+1. P2-05 Tailor and Critic loop.
+2. P2-06 Interview Coach over A2A.
 
 ## Open questions
 
@@ -83,7 +97,12 @@
 - The blueprint draws Reader and Profile in parallel; the skeleton runs them in sequence (ADR-0007). P2-03
   kept the sequence. Fan out later, or change the drawing?
 - `nomic-embed-text` expects task prefixes (`search_document:`, `search_query:`); the `Embedder` port does not
-  tell the two apart (ADR-0009). Add that to the port if P2-04's searches find the wrong lines?
+  tell the two apart (ADR-0009). P2-04's searches found the right lines without them; would they widen the
+  gap between supported (0.60 to 0.83) and unrelated (0.37 to 0.52) scores?
+- Node.js is not installed in WSL, so no assistant can run MCP Inspector (`npx`). Install it, or keep that
+  check manual?
+- The Critic (P2-05) needs the tools as Agent Framework tools: does `MCPStreamableHTTPTool` in
+  `agent-framework-core` 1.20 work against `mcp` 2.3? It constructs; no call has been tried.
 - Does `secrets/local.example.json` carry a `documentdb-uri` entry? Assistants cannot read `secrets/`; a fresh
   clone needs it for the Profile step.
 - AGENTS.md §4 says prompts live in `packages/agents/prompts/`; they are in
@@ -98,6 +117,19 @@
 
 ## Known issues
 
+- A run needs three services now (`make api`, `make worker`, `make mcp`). With the MCP server down the run
+  fails at Match, about a minute in, with `Could not reach the resume tools: ConnectError`.
+- "Met" in the match report means a resume line on the same subject exists, not that the claim holds:
+  "Fluent in Japanese" is met by "Fluent in English and Urdu" (0.68). The Critic must read the lines (P2-05).
+  `MATCH_MIN_SCORE` is tied to `nomic-embed-text`; another model needs `evals/test_match.py` run again.
+- The MCP server has no sign-in. It answers only to this machine's names (plus `MCP_ALLOWED_HOSTS`) and
+  refuses other sites' pages; a page served from `localhost` can still call it. Sign-in is Phase 3.
+- The match report is not shown to the user (the run's `result` is still the Reader's list); it is in the
+  checkpoint and the Worker logs a count.
+- The MCP server's `execute_tool` spans carry no `run_id`; the SDK's own spans are not exported. The Worker's
+  call to the MCP server has no HTTP client span (the SDK uses `httpx2`).
+- The Match eval needs `make mcp` running and the sample resume already stored by one run.
+- A blueprint step is deferred: the MCP server runs under uvicorn, not `func start` (ADR-0010, Phase 3).
 - Only DOCX resumes can be read (PDF needs Docling's layout models and PyTorch). Nothing uploads a resume:
   put it in Azurite by hand through the `files` binding (runbook).
 - Nothing in CI runs a real vector query; `make eval` does, and its Profile eval needs `DOCUMENTDB_URI`
