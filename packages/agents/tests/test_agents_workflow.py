@@ -15,6 +15,7 @@ from careercrew_agents import (
     MAX_ROUNDS,
     WORKFLOW_NAME,
     CriticStep,
+    Matcher,
     Steps,
     default_steps,
     run_tailoring,
@@ -23,11 +24,19 @@ from careercrew_contracts import (
     Importance,
     JobRequirement,
     JobRequirements,
+    LineEvidence,
+    MatchReport,
+    RequirementMatch,
     ResumeProfile,
     RunRequest,
     SafetyVerdict,
 )
-from careercrew_ports import ChatModelError, CheckpointStoreError, SafetyCheckError
+from careercrew_ports import (
+    ChatModelError,
+    CheckpointStoreError,
+    ResumeToolsError,
+    SafetyCheckError,
+)
 from careercrew_telemetry import RUN_ID_ATTRIBUTE, SAFETY_FLAGGED_ATTRIBUTE, Tracer, run_scope
 from careercrew_telemetry.testing import in_memory_telemetry
 
@@ -89,6 +98,15 @@ class FakeProfiler:
         return "resume-1"
 
 
+class FakeMatcher:
+    """Stands in for searching the resume: every requirement is a gap."""
+
+    async def match(self, requirements: JobRequirements, resume_id: str) -> MatchReport:
+        return MatchReport(
+            run_id=requirements.run_id, resume_id=resume_id, gaps=requirements.requirements
+        )
+
+
 class WorkerKilled(BaseException):
     """Stands in for the process dying. Not an `Exception`: nothing may catch and handle it."""
 
@@ -133,9 +151,16 @@ def _steps(
     tracer: Tracer | None = None,
     safety: FakeSafety | None = None,
     profiler: FakeProfiler | None = None,
+    matcher: Matcher | None = None,
     **replaced: Executor,
 ) -> Steps:
-    steps = default_steps(safety or FakeSafety(), model, profiler or FakeProfiler(), tracer)
+    steps = default_steps(
+        safety or FakeSafety(),
+        model,
+        profiler or FakeProfiler(),
+        matcher or FakeMatcher(),
+        tracer,
+    )
     return dataclasses.replace(steps, **replaced)
 
 
@@ -412,6 +437,64 @@ def test_the_profile_step_profiles_the_runs_resume_file_once() -> None:
 
     assert result == RESULT
     assert profiler.files == [RUN.resume_file]
+
+
+class RecordingMatcher:
+    """Remembers what it was asked and answers with one met requirement."""
+
+    def __init__(self) -> None:
+        self.asked: list[tuple[JobRequirements, str]] = []
+
+    async def match(self, requirements: JobRequirements, resume_id: str) -> MatchReport:
+        self.asked.append((requirements, resume_id))
+        [first, *rest] = requirements.requirements
+        met = RequirementMatch(requirement=first, evidence=[LineEvidence(n=6, score=0.7)])
+        return MatchReport(run_id=requirements.run_id, resume_id=resume_id, met=[met], gaps=rest)
+
+
+# One checkpoint when the run starts, then one after each step: the fourth is Match's.
+AFTER_MATCH = 4
+
+
+def test_the_match_step_matches_the_readers_requirements_against_the_profiled_resume() -> None:
+    matcher = RecordingMatcher()
+
+    result = asyncio.run(
+        run_tailoring(RUN, _steps(FakeModel(), matcher=matcher), InMemoryCheckpointStorage())
+    )
+
+    assert result == RESULT
+    assert matcher.asked == [(REQUIREMENTS, "resume-1")]
+
+
+def test_the_match_step_sends_on_evidence_as_line_numbers_only() -> None:
+    checkpoints = KilledAfter(saves=AFTER_MATCH)
+
+    with pytest.raises(WorkerKilled):
+        asyncio.run(
+            run_tailoring(RUN, _steps(FakeModel(), matcher=RecordingMatcher()), checkpoints)
+        )
+
+    latest = asyncio.run(checkpoints.get_latest(workflow_name=WORKFLOW_NAME))
+    assert latest is not None
+    (message,) = latest.messages["match"]
+    report = message.data
+    assert isinstance(report, MatchReport)
+    assert report.met[0].evidence == [LineEvidence(n=6, score=0.7)]
+    assert set(LineEvidence.model_fields) == {"n", "score"}
+
+
+def test_a_resume_that_cannot_be_searched_stops_the_run() -> None:
+    class Unreachable:
+        async def match(self, requirements: JobRequirements, resume_id: str) -> MatchReport:
+            raise ResumeToolsError("Could not reach the resume tools: ConnectError")
+
+    with pytest.raises(ResumeToolsError, match="ConnectError"):
+        asyncio.run(
+            run_tailoring(
+                RUN, _steps(FakeModel(), matcher=Unreachable()), InMemoryCheckpointStorage()
+            )
+        )
 
 
 def test_the_profile_step_sends_on_the_resume_id_and_no_resume_text() -> None:
