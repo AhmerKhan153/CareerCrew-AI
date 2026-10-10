@@ -1,0 +1,30 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "object": "embedding",
+      "embedding": [
+        0.010826302,
+        -0.020834621,
+        -0.15353052,
+        -0.042893164
+      ],
+      "index": 0
+    },
+    {
+      "object": "embedding",
+      "embedding": [
+        0.01926242,
+        -0.014558086,
+        -0.14647678,
+        -0.05656682
+      ],
+      "index": 1
+    }
+  ],
+  "model": "nomic-embed-text",
+  "usage": {
+    "prompt_tokens": 14,
+    "total_tokens": 14
+  }
+}
