@@ -1,6 +1,6 @@
 # One set of commands for humans, AI assistants and CI.
 .DEFAULT_GOAL := help
-.PHONY: help setup up down models api worker logs fmt lint typecheck test eval check
+.PHONY: help setup up down models api worker mcp logs fmt lint typecheck test eval check
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -28,7 +28,7 @@ models: ## Pull the local models used by the agents
 
 # Where the services send traces: the Aspire Dashboard from `make up`. The sidecars' address is
 # in $(DAPR_CONFIG); change both together or the trace is split across two places.
-api worker: export OTEL_EXPORTER_OTLP_ENDPOINT ?= http://localhost:4317
+api worker mcp: export OTEL_EXPORTER_OTLP_ENDPOINT ?= http://localhost:4317
 # qwen3 "thinks" for minutes on a CPU before it answers; the Reader's task does not need it.
 # Unset it (`MODEL_REASONING_EFFORT=`) for a model that rejects the setting.
 worker eval: export MODEL_REASONING_EFFORT ?= none
@@ -50,6 +50,14 @@ worker: ## Start the Worker with its Dapr sidecar (needs `make up` and `make mod
 		--resources-path components/local --config $(DAPR_CONFIG) -- \
 		uv run uvicorn careercrew_worker.main:create_app --factory --port $(WORKER_PORT)
 
+MCP_PORT ?= 8002
+MCP_DAPR_HTTP_PORT ?= 3502
+
+mcp: ## Start the MCP server with its Dapr sidecar (http://localhost:8002/mcp; needs `make up`)
+	dapr run --app-id mcp --app-port $(MCP_PORT) --dapr-http-port $(MCP_DAPR_HTTP_PORT) \
+		--resources-path components/local --config $(DAPR_CONFIG) -- \
+		uv run uvicorn careercrew_mcp.main:create_app --factory --port $(MCP_PORT)
+
 logs: ## Tail logs from the local stack
 	docker compose logs -f --tail 100
 
@@ -67,7 +75,7 @@ typecheck: ## Type-check
 test: ## Run tests
 	uv run pytest
 
-eval: ## Run the evals against the live local model (slow; not part of `check`)
+eval: ## Run the evals against the live local stack (slow; needs `make mcp`; not part of `check`)
 	uv run pytest evals
 
 check: lint typecheck test ## Everything CI runs; must pass before a task is done

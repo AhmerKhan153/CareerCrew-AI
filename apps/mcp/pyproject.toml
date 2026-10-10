@@ -1,0 +1,33 @@
+[project]
+name = "careercrew-mcp"
+version = "0.1.0"
+description = "CareerCrew MCP server: resume search tools for agents and MCP clients."
+requires-python = ">=3.12"
+dependencies = [
+  "careercrew-contracts",
+  "careercrew-dapr",
+  "careercrew-documentdb",
+  "careercrew-models",
+  "careercrew-ports",
+  "careercrew-telemetry",
+  "httpx>=0.27",
+  "mcp>=2.3,<3",   # the official MCP SDK: server, HTTP transport, argument checks
+  "pydantic>=2.8",
+  "starlette>=1.0",
+  "uvicorn>=0.30",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/careercrew_mcp"]
+
+[tool.uv.sources]
+careercrew-contracts = { workspace = true }
+careercrew-dapr = { workspace = true }
+careercrew-documentdb = { workspace = true }
+careercrew-models = { workspace = true }
+careercrew-ports = { workspace = true }
+careercrew-telemetry = { workspace = true }
