@@ -28,7 +28,7 @@ from careercrew_contracts import (
     SafetyVerdict,
     TailoredResume,
 )
-from careercrew_dapr import DaprRunStateStore
+from careercrew_dapr import DaprRunEventLog, DaprRunStateStore
 from careercrew_dapr.checkpoints import DaprCheckpointStorage
 from careercrew_ports import RunStateError, RunStateStore
 from careercrew_worker.coach import A2ACoach
@@ -348,6 +348,7 @@ def test_default_app_wires_the_adapters_from_the_environment(
         tailor = app.state.tailor
         critic = app.state.critic
         coach = app.state.coach
+        events = app.state.events
         checkpoints = app.state.checkpoints(RUN.run_id)
 
     assert isinstance(checkpoints, DaprCheckpointStorage)
@@ -367,6 +368,7 @@ def test_default_app_wires_the_adapters_from_the_environment(
     assert isinstance(critic, ResumeCritic)
     # Nor to the Interview Coach until a run reaches its last step.
     assert isinstance(coach, A2ACoach)
+    assert isinstance(events, DaprRunEventLog)
     # Each agent gets its own model: the Critic's must not be the Tailor's.
     assert (reader.model.name, tailor.model.name, critic.model.name) == (
         "some-model",

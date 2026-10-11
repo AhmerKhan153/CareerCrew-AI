@@ -19,6 +19,7 @@ from careercrew_agents import (
     Steps,
     Tailor,
     default_steps,
+    record,
     run_tailoring,
     supported_only,
 )
@@ -38,6 +39,8 @@ from careercrew_contracts import (
     MatchReport,
     RequirementMatch,
     ResumeProfile,
+    RunEvent,
+    RunEventType,
     RunRequest,
     RunResult,
     SafetyVerdict,
@@ -48,6 +51,7 @@ from careercrew_ports import (
     CheckpointStoreError,
     CoachError,
     ResumeToolsError,
+    RunEventError,
     SafetyCheckError,
 )
 from careercrew_telemetry import RUN_ID_ATTRIBUTE, SAFETY_FLAGGED_ATTRIBUTE, Tracer, run_scope
@@ -804,3 +808,135 @@ def test_the_coach_step_says_on_its_span_that_the_coach_answered() -> None:
     [step] = [span for span in spans.get_finished_spans() if span.name == "step coach"]
     assert step.attributes is not None
     assert step.attributes["careercrew.coach.answered"] is True
+
+
+class MemoryEvents:
+    """An event log in a list; with `broken`, every append fails."""
+
+    def __init__(self, *, broken: bool = False) -> None:
+        self.events: list[RunEvent] = []
+        self._broken = broken
+
+    async def append(self, event: RunEvent) -> None:
+        if self._broken:
+            raise RunEventError("Could not reach Dapr to save an event")
+        self.events.append(event)
+
+    async def read(self, run_id: str) -> list[RunEvent]:
+        return [event for event in self.events if event.run_id == run_id]
+
+
+def _recorded(
+    events: MemoryEvents, critic: FakeCritic | None = None, tracer: Tracer | None = None
+) -> str:
+    steps = default_steps(
+        FakeSafety(),
+        FakeModel(),
+        FakeProfiler(),
+        FakeMatcher(),
+        FakeTailor(),
+        critic or FakeCritic(),
+        FakeCoach(),
+        tracer,
+        events,
+    )
+    return asyncio.run(run_tailoring(RUN, steps, InMemoryCheckpointStorage()))
+
+
+def test_every_step_records_that_it_started_and_finished_in_order() -> None:
+    events = MemoryEvents()
+
+    _recorded(events)
+
+    assert [(event.type.value, event.step, event.detail) for event in events.events] == [
+        ("step_started", "reader", ""),
+        ("step_finished", "reader", ""),
+        ("step_started", "profile", ""),
+        ("step_finished", "profile", ""),
+        ("step_started", "match", ""),
+        ("step_finished", "match", ""),
+        ("step_started", "tailor", "round 1"),
+        ("step_finished", "tailor", "round 1"),
+        ("step_started", "critic", "round 1"),
+        ("step_finished", "critic", "round 1"),
+        ("step_started", "approve", ""),
+        ("step_finished", "approve", ""),
+        ("step_started", "coach", ""),
+        ("step_finished", "coach", ""),
+    ]
+    assert {event.run_id for event in events.events} == {RUN.run_id}
+
+
+def test_a_second_round_shows_up_as_events_with_its_round() -> None:
+    events = MemoryEvents()
+
+    _recorded(events, FakeCritic(approve_from_round=2))
+
+    rounds = [(e.step, e.detail) for e in events.events if e.type is RunEventType.STEP_STARTED]
+    assert rounds[3:7] == [
+        ("tailor", "round 1"),
+        ("critic", "round 1"),
+        ("tailor", "round 2"),
+        ("critic", "round 2"),
+    ]
+
+
+def test_an_event_names_the_trace_of_its_step_and_carries_no_text_from_the_posting() -> None:
+    telemetry, spans = in_memory_telemetry()
+    events = MemoryEvents()
+
+    _recorded(events, tracer=telemetry.tracer("test"))
+
+    by_step = {
+        span.name: format(span.context.trace_id, "032x") for span in spans.get_finished_spans()
+    }
+    for event in events.events:
+        assert event.trace_id == by_step[f"step {event.step}"]
+        assert POSTING not in event.model_dump_json()
+
+
+def test_a_failing_step_leaves_a_started_event_and_no_finished_one() -> None:
+    events = MemoryEvents()
+    steps = default_steps(
+        FakeSafety(),
+        FakeModel(error=ChatModelError("Could not reach the model: APITimeoutError")),
+        FakeProfiler(),
+        FakeMatcher(),
+        FakeTailor(),
+        FakeCritic(),
+        FakeCoach(),
+        None,
+        events,
+    )
+
+    with pytest.raises(ChatModelError):
+        asyncio.run(run_tailoring(RUN, steps, InMemoryCheckpointStorage()))
+
+    assert [(event.type.value, event.step) for event in events.events] == [
+        ("step_started", "reader")
+    ]
+
+
+def test_an_event_log_that_cannot_be_written_does_not_fail_the_run(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.WARNING, logger="careercrew_agents.events"):
+        result = _recorded(MemoryEvents(broken=True))
+
+    assert result == RESULT
+    assert "an event was not recorded: Could not reach Dapr" in caplog.text
+
+
+def test_an_event_there_is_no_room_for_is_dropped_and_not_logged_with_its_text(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    events = MemoryEvents()
+
+    with caplog.at_level(logging.WARNING, logger="careercrew_agents.events"):
+        asyncio.run(
+            record(events, RUN.run_id, RunEventType.RUN_ERROR, detail="SECRET " + "x" * 200)
+        )
+
+    assert events.events == []
+    assert "not a valid RunEvent" in caplog.text
+    assert "SECRET" not in caplog.text
