@@ -171,7 +171,7 @@ class TailoredResume(_Contract):
     """What the Tailor step returns each round: the stored resume plus its change log.
 
     Only rewritten lines travel, as new text. The resume's own lines stay in the resume store
-    under `resume_id` (ADR-0009).
+    under `resume_id` (ADR-0009, ADR-0011).
     """
 
     schema_version: Literal["1"] = "1"

@@ -25,7 +25,7 @@ ADR-0003 chose DocumentDB; this records how it is used. Four facts shaped the de
 2. **The resume's ID is the SHA-256 of the file's bytes.** The same file is read and embedded once, whoever
    submits it and under whatever name. `profiles` is written last, and `has` asks for the ID together with the
    embedding model: a half-written resume or one embedded by another model is stored again.
-3. **Only `resume_id` travels between steps.** `ResumeProfile` (now `schema_version` 2) no longer carries
+3. **Only `resume_id` travels between steps** (amended by ADR-0011: reworded lines travel too). `ResumeProfile` (now `schema_version` 2) no longer carries
    lines, so no resume text is written to checkpoints. Later steps look lines up in the store.
 4. **No model reads the resume in the Profile step.** Splitting is plain code; the only model call is the
    embedding of each line's text, through the Worker's one OpenAI-compatible client (`MODEL_EMBEDDING`).
