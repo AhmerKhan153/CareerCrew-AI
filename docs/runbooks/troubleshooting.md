@@ -15,6 +15,7 @@ Add an entry every time something new breaks. Format: **Symptom → Cause → Fi
 | A run's saved state | `curl http://localhost:8000/runs/<run_id>`, or `docker exec dapr_redis redis-cli hgetall run:<run_id>` |
 | Is the MCP server up | `curl http://localhost:8002/health`; its terminal prints `POST /mcp ... 200 OK` lines for each tool call |
 | What the Match step found | Worker terminal: `the resume supports <n> of <m> requirements` |
+| What a run did, step by step | `curl -N http://localhost:8000/runs/<run_id>/events`, or `docker exec dapr_redis redis-cli hget events:<run_id> data` |
 | Is the Coach up | `curl http://localhost:8003/health`; its card: `curl http://localhost:8003/.well-known/agent-card.json` |
 | Did the Coach answer | Worker terminal: no line when it did; `no interview questions: <reason>` when it did not. In the trace: `careercrew.coach.answered` on `step coach` |
 | What the Tailor and Critic did | Worker terminal: `the Tailor changed <n> of <m> lines`, `the Critic refused <n> of <m> changes in round <r>`, `<n> of <m> changes left out` |
@@ -150,6 +151,21 @@ To check that stored lines can be found by meaning, export `DOCUMENTDB_URI` (see
   site made. A container that reaches it as `host.docker.internal` sends that name as `Host`.
 - **Fix:** call it as `http://localhost:8002/mcp` from the same machine.
 - **Prevention:** do not open the server to a network before it has sign-in (Phase 3).
+
+### Mission Control shows nothing, or stops updating
+
+- **Symptom:** the page stays on "Waiting for the Worker", shows "The live stream stopped", or the steps do
+  not light up.
+- **Cause:** read it from the outside in. The page cannot reach the API: `make api` is not running, or it
+  listens elsewhere than `API_URL` (check `curl http://localhost:5173/api/health`). "Waiting for the Worker"
+  with an empty timeline: the run is queued and no Worker has picked it up (`make worker`). "The live stream
+  stopped": the API closed the stream (it was restarted, the state store was unreachable, or nothing happened
+  for fifteen minutes); reload the page, it replays the run from its first event. Steps light up but the run
+  never ends: look at the Worker's terminal; the run's state, not the page, says how a run ended.
+- **Fix:** start the missing service and reload. Compare with the stream itself:
+  `curl -N http://localhost:8000/runs/<run_id>/events`.
+- **Prevention:** start all services before opening the page: `make api`, `make worker`, `make mcp`,
+  `make coach`, `make web`.
 
 ### A run succeeds but `interview` is null
 

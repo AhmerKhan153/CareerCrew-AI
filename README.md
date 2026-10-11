@@ -128,6 +128,32 @@ middle of a run and start it again: the run is delivered again and continues aft
   running. The Profile eval needs `DOCUMENTDB_URI` exported (see
   `.env.example`); the Match eval needs `make mcp` running and the sample resume stored by one run.
 
+### Run Mission Control (the web app)
+
+```bash
+make web-setup  # once: installs the web app's dependencies (needs Node.js 22)
+make web        # http://localhost:5173 (needs `make api`; a run also needs the Worker, MCP server and Coach)
+```
+
+Mission Control is a React page that shows a run while it happens: a graph of the seven steps that light up
+one after the other, a timeline of events with a link to each step's trace, and at the end the reworded
+lines and the interview questions. You can start a run from it or paste the ID of an existing one; a page
+opened in the middle of a run first replays what it missed.
+
+How the events get there:
+
+- The Worker records an event when a run and each step starts and finishes (`RunEvent`: names, a round, a
+  time and a trace ID; never text from a posting, a resume or a model) in the Dapr `statestore`.
+- The API streams them at `GET /runs/{run_id}/events` as **server-sent events**: one HTTP response that stays
+  open while the server writes one message after another. Each message is an **AG-UI** event (`RUN_STARTED`,
+  `STEP_STARTED`, `STEP_FINISHED`, `RUN_FINISHED`, `RUN_ERROR`), an open standard for what an agent back end
+  tells a front end. Try it without the page: `curl -N http://localhost:8000/runs/<run_id>/events`.
+- The API looks for new events once a second (`EVENTS_POLL_SECONDS`), so the page is at most a second behind.
+- The page talks to `/api/...` on its own address and Vite's dev server passes that on to the API, so the
+  API needs no cross-origin rules. There is no sign-in, and the page is for local use only for now.
+
+`make web-check` type-checks, tests and builds the web app; CI runs it as its own job.
+
 ### Run the Interview Coach
 
 ```bash
@@ -207,7 +233,7 @@ packages/dapr/          Dapr adapters shared by the services (sidecar HTTP API)
 packages/models/        the OpenAI-compatible model client and the embedder, shared by the services
 packages/documentdb/    MongoDB API adapter: resume lines and vector search (`pymongo`)
 packages/agents/        the tailoring workflow and its steps; prompts as versioned files
-apps/                   api, worker, mcp, coach (web comes in P2-07)
+apps/                   api, worker, mcp, coach (Python) and web (React + Vite)
 components/             Dapr components: local/ and azure/
 models/                 Ollama model files (the safety model's policy)
 infra/                  Bicep modules (Phase 3)
