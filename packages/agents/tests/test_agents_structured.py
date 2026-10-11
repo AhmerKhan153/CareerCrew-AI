@@ -81,7 +81,7 @@ def test_the_agent_has_no_tools_and_asks_for_the_shape_with_its_limits() -> None
         ("user", "Is it supported?")
     ]
     assert options["response_format"] is Verdict
-    assert (options["max_tokens"], options["temperature"]) == (256, 0)
+    assert (options["max_tokens"], options["temperature"], options["seed"]) == (256, 0, 0)
     assert options["reasoning_effort"] == "none"
     assert not options.get("tools")
 
@@ -114,6 +114,8 @@ def test_an_answer_outside_the_shape_is_asked_for_once_more_and_logged_without_i
 
     assert answer.supported is True
     assert len(client.calls) == 2
+    # Another seed: with the same one the model would only repeat itself.
+    assert [options["seed"] for _, options in client.calls] == [0, 1]
     ours = [r.getMessage() for r in caplog.records if r.name == "careercrew_agents.structured"]
     assert ours == [
         f"Run {RUN_ID}: the critic agent's answer did not fit the expected shape (attempt 1 of 2)"

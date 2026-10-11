@@ -8,7 +8,7 @@ call. Whatever the text talks the model into, only that shape can come back.
 
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,6 +23,10 @@ logger = logging.getLogger(__name__)
 
 # A small model sometimes answers outside the shape; one more try usually fixes it.
 MAX_ATTEMPTS = 2
+# The same question gets the same answer. Without it a local model was seen to answer one way
+# on the first call and another way after (measured on 2026-10-11 with `phi4-mini`). Each
+# further attempt adds one, or it would only get the first answer again.
+SEED = 0
 
 
 @dataclass(frozen=True)
@@ -91,7 +95,7 @@ class StructuredAgent[T: BaseModel]:
         fit the shape after `MAX_ATTEMPTS` tries. The error never quotes the answer.
         """
         for attempt in range(1, MAX_ATTEMPTS + 1):
-            answer = await self._ask_once(user)
+            answer = await self._ask_once(user, seed=SEED + attempt - 1)
             if answer is not None:
                 return answer
             logger.warning(
@@ -103,7 +107,7 @@ class StructuredAgent[T: BaseModel]:
             )
         raise ChatModelError("The model's answer did not fit the expected shape")
 
-    async def _ask_once(self, user: str) -> T | None:
+    async def _ask_once(self, user: str, *, seed: int) -> T | None:
         """One model call. `None` when the answer is not a valid `shape`."""
         with chat_span(
             self._tracer,
@@ -113,7 +117,7 @@ class StructuredAgent[T: BaseModel]:
             max_tokens=self._max_output_tokens,
         ) as span:
             try:
-                response = await self._agent.run(user, options=self._options)
+                response = await self._agent.run(user, options={**self._options, "seed": seed})
             except AgentFrameworkException as exc:
                 # Only the type: the framework's message may quote the request.
                 # The cause is the SDK's own error (a timeout, a refused connection, a status);
@@ -144,13 +148,20 @@ def delimited(tag: str, text: str) -> str:
 
 
 def strip_tag(tag: str, text: str) -> str:
-    """Remove every form of `<tag>` from untrusted `text`.
+    """Remove every form of `<tag>` from untrusted `text` (see `strip_tags`)."""
+    return strip_tags((tag,), text)
+
+
+def strip_tags(tags: Sequence[str], text: str) -> str:
+    """Remove every form of each of `tags` from untrusted `text`.
 
     Opening or closing, in any case, with spaces, slashes or attributes inside the brackets,
     and also one whose closing bracket is missing. Removing one can join the text around it
-    into a new one, so that is repeated until none is left.
+    into a new one, of the same tag or of another in `tags`, so all of them are removed
+    together and that is repeated until none is left.
     """
-    pattern = re.compile(rf"<[\s/\\]*{re.escape(tag)}\b(?:[^<>]*>)?", re.IGNORECASE)
+    names = "|".join(re.escape(tag) for tag in tags)
+    pattern = re.compile(rf"<[\s/\\]*(?:{names})\b(?:[^<>]*>)?", re.IGNORECASE)
     while pattern.search(text):
         text = pattern.sub("", text)
     return text
