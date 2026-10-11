@@ -164,6 +164,10 @@ class ResumeTailor:
         self._tools = tools
         self._agent = agent
 
+    @property
+    def model(self) -> ModelInfo:
+        return self._agent.model
+
     async def first_draft(
         self, requirements: JobRequirements, report: MatchReport
     ) -> TailoredResume:

@@ -11,15 +11,24 @@ from pydantic import BaseModel, ValidationError
 
 from careercrew_agents import (
     CHECKPOINT_CONTRACTS,
+    AgentPrompt,
     CheckpointStorage,
+    Critic,
+    CriticAgent,
+    CriticPrompt,
     Matcher,
     ModelInfo,
     Profiler,
     Reader,
     ReaderAgent,
     ReaderPrompt,
+    ResumeCritic,
     ResumeMatcher,
     ResumeProfiler,
+    ResumeTailor,
+    Tailor,
+    TailorAgent,
+    TailorPrompt,
     in_memory_checkpoints,
     load_prompt,
 )
@@ -97,6 +106,8 @@ async def handle_run(request: Request) -> dict[str, str]:
                 state.reader,
                 state.profiler,
                 state.matcher,
+                state.tailor,
+                state.critic,
                 state.run_states,
                 state.checkpoints(delivery.data.run_id),
                 telemetry.tracer("careercrew_worker.workflow"),
@@ -194,9 +205,29 @@ async def _adapters_lifespan(app: FastAPI) -> AsyncIterator[None]:
                 ),
             )
             # Nothing connects to the MCP server until a run reaches the Match step.
-            app.state.matcher = ResumeMatcher(
-                McpResumeTools(settings.mcp_url, timeout_seconds=settings.mcp_timeout_seconds),
-                settings.match_min_score,
+            tools = McpResumeTools(settings.mcp_url, timeout_seconds=settings.mcp_timeout_seconds)
+            model_tracer = telemetry.tracer("careercrew_worker.model")
+            app.state.matcher = ResumeMatcher(tools, settings.match_min_score)
+            app.state.tailor = ResumeTailor(
+                tools,
+                TailorAgent(
+                    agent_chat_client(models, settings.tailor_model),
+                    _prompt("tailor", TailorPrompt),
+                    _model_info(settings, settings.tailor_model, models.base_url.host),
+                    reasoning_effort=settings.model_reasoning_effort,
+                    tracer=model_tracer,
+                ),
+            )
+            # No reasoning effort: the Critic's model was measured without it, and a model
+            # that does not know the setting may refuse the call.
+            app.state.critic = ResumeCritic(
+                tools,
+                CriticAgent(
+                    agent_chat_client(models, settings.critic_model),
+                    _prompt("critic", CriticPrompt),
+                    _model_info(settings, settings.critic_model, models.base_url.host),
+                    tracer=model_tracer,
+                ),
             )
             yield
     finally:
@@ -204,10 +235,18 @@ async def _adapters_lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def _reader_prompt() -> ReaderPrompt:
-    return ReaderPrompt(
-        system=load_prompt("reader", version=1),
-        reminder=load_prompt("reader_reminder", version=1),
+    return _prompt("reader", ReaderPrompt)
+
+
+def _prompt(name: str, kind: type[AgentPrompt]) -> AgentPrompt:
+    """Version 1 of the agent's two prompt files: the task and the reminder."""
+    return kind(
+        system=load_prompt(name, version=1), reminder=load_prompt(f"{name}_reminder", version=1)
     )
+
+
+def _model_info(settings: Settings, model: str, host: str) -> ModelInfo:
+    return ModelInfo(name=model, provider=settings.model_provider, server_address=host)
 
 
 def create_app(
@@ -215,19 +254,21 @@ def create_app(
     safety: SafetyCheck | None = None,
     profiler: Profiler | None = None,
     matcher: Matcher | None = None,
+    tailor: Tailor | None = None,
+    critic: Critic | None = None,
     run_states: RunStateStore | None = None,
     settings: Settings | None = None,
     telemetry: Telemetry | None = None,
     checkpoints: CheckpointsForRun | None = None,
 ) -> FastAPI:
-    """Build the app. Pass all five fakes in tests; otherwise the real adapters are used.
+    """Build the app. Pass all seven fakes in tests; otherwise the real adapters are used.
 
     `settings` default to the process environment. So does `telemetry` with the real adapters;
     with fakes it defaults to off. `checkpoints` is used with the fakes only and defaults to
     checkpoints kept in memory, which are gone when the run ends.
     """
     title = "CareerCrew Worker"
-    fakes = (reader, safety, profiler, matcher, run_states)
+    fakes = (reader, safety, profiler, matcher, tailor, critic, run_states)
     if all(fake is None for fake in fakes):
         telemetry = telemetry or setup_telemetry(SERVICE_NAME)
         app = FastAPI(
@@ -235,7 +276,8 @@ def create_app(
         )
     elif any(fake is None for fake in fakes):
         raise ValueError(
-            "Pass all of `reader`, `safety`, `profiler`, `matcher` and `run_states`, or none"
+            "Pass all of `reader`, `safety`, `profiler`, `matcher`, `tailor`, `critic` and "
+            "`run_states`, or none"
         )
     else:
         telemetry = telemetry or Telemetry.disabled()
@@ -244,6 +286,8 @@ def create_app(
         app.state.safety = safety
         app.state.profiler = profiler
         app.state.matcher = matcher
+        app.state.tailor = tailor
+        app.state.critic = critic
         app.state.run_states = run_states
         app.state.checkpoints = checkpoints or (lambda _run_id: in_memory_checkpoints())
     app.state.telemetry = telemetry

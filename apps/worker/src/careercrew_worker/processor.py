@@ -4,9 +4,11 @@ import logging
 
 from careercrew_agents import (
     CheckpointStorage,
+    Critic,
     Matcher,
     Profiler,
     Reader,
+    Tailor,
     default_steps,
     in_memory_checkpoints,
     run_tailoring,
@@ -48,6 +50,8 @@ async def process_run(
     reader: Reader,
     profiler: Profiler,
     matcher: Matcher,
+    tailor: Tailor,
+    critic: Critic,
     run_states: RunStateStore,
     checkpoints: CheckpointStorage | None = None,
     tracer: Tracer | None = None,
@@ -69,7 +73,7 @@ async def process_run(
         return
 
     await run_states.save(RunState(run_id=run_id, status=RunStatus.RUNNING))
-    steps = default_steps(safety, reader, profiler, matcher, tracer)
+    steps = default_steps(safety, reader, profiler, matcher, tailor, critic, tracer)
     try:
         result = await run_tailoring(request, steps, checkpoints or in_memory_checkpoints())
     except _RUN_FAILURES as exc:

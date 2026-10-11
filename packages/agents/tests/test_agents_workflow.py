@@ -17,20 +17,26 @@ from careercrew_agents import (
     CriticStep,
     Matcher,
     Steps,
+    Tailor,
     default_steps,
     run_tailoring,
+    supported_only,
 )
 from careercrew_contracts import (
+    ChangeLog,
     CriticVerdict,
     Importance,
     JobRequirement,
     JobRequirements,
+    LineChange,
     LineEvidence,
+    LineVerdict,
     MatchReport,
     RequirementMatch,
     ResumeProfile,
     RunRequest,
     SafetyVerdict,
+    TailoredResume,
 )
 from careercrew_ports import (
     ChatModelError,
@@ -48,7 +54,9 @@ REQUIREMENTS = JobRequirements(
     role_title="Cloud AI Engineer",
     requirements=[JobRequirement(requirement="Python", importance=Importance.MUST)],
 )
-RESULT = REQUIREMENTS.model_dump_json()
+RESULT = TailoredResume(run_id=RUN.run_id, resume_id="resume-1", round=1).model_dump_json()
+# What a run ends with when the fake Critic approves in round 3 at the earliest.
+RESULT_ROUND_3 = RESULT.replace('"round":1', '"round":3')
 ALL_STEPS = [
     "safety check",
     "step reader",
@@ -108,6 +116,39 @@ class FakeMatcher:
         )
 
 
+class FakeTailor:
+    """Stands in for rewording the resume: a draft without changes, one round after the other."""
+
+    async def first_draft(
+        self, requirements: JobRequirements, report: MatchReport
+    ) -> TailoredResume:
+        return TailoredResume(run_id=report.run_id, resume_id=report.resume_id, round=1)
+
+    async def next_draft(
+        self,
+        requirements: JobRequirements,
+        report: MatchReport,
+        previous: TailoredResume,
+        verdict: CriticVerdict,
+    ) -> TailoredResume:
+        return previous.model_copy(update={"round": previous.round + 1})
+
+
+class FakeCritic:
+    """Stands in for judging a draft: approves every draft from round `approve_from_round` on."""
+
+    def __init__(self, approve_from_round: int = 1) -> None:
+        self._approve_from_round = approve_from_round
+
+    async def review(self, draft: TailoredResume) -> CriticVerdict:
+        return CriticVerdict(
+            run_id=draft.run_id,
+            resume_id=draft.resume_id,
+            round=draft.round,
+            approved=draft.round >= self._approve_from_round,
+        )
+
+
 class WorkerKilled(BaseException):
     """Stands in for the process dying. Not an `Exception`: nothing may catch and handle it."""
 
@@ -153,6 +194,7 @@ def _steps(
     safety: FakeSafety | None = None,
     profiler: FakeProfiler | None = None,
     matcher: Matcher | None = None,
+    tailor: Tailor | None = None,
     **replaced: Executor,
 ) -> Steps:
     steps = default_steps(
@@ -160,6 +202,8 @@ def _steps(
         model,
         profiler or FakeProfiler(),
         matcher or FakeMatcher(),
+        tailor or FakeTailor(),
+        FakeCritic(),
         tracer,
     )
     return dataclasses.replace(steps, **replaced)
@@ -186,7 +230,7 @@ def test_a_run_visits_every_step_in_order_and_returns_the_result() -> None:
 def test_a_rejected_draft_goes_back_to_the_tailor() -> None:
     telemetry, spans = in_memory_telemetry()
     tracer = telemetry.tracer("test")
-    steps = _steps(FakeModel(), tracer, critic=CriticStep(approve_from_round=2, tracer=tracer))
+    steps = _steps(FakeModel(), tracer, critic=CriticStep(FakeCritic(2), tracer))
 
     asyncio.run(run_tailoring(RUN, steps, InMemoryCheckpointStorage()))
 
@@ -202,7 +246,7 @@ def test_a_rejected_draft_goes_back_to_the_tailor() -> None:
 def test_the_resume_id_and_the_round_travel_through_the_tailor_critic_loop() -> None:
     # Start, Reader, Profile, Match, then Tailor and Critic twice: the eighth is the Critic's.
     checkpoints = KilledAfter(saves=8)
-    steps = _steps(FakeModel(), critic=CriticStep(approve_from_round=3))
+    steps = _steps(FakeModel(), critic=CriticStep(FakeCritic(3)))
 
     with pytest.raises(WorkerKilled):
         asyncio.run(run_tailoring(RUN, steps, checkpoints))
@@ -218,12 +262,12 @@ def test_the_resume_id_and_the_round_travel_through_the_tailor_critic_loop() -> 
 def test_the_loop_stops_after_the_last_round_even_without_approval() -> None:
     telemetry, spans = in_memory_telemetry()
     tracer = telemetry.tracer("test")
-    steps = _steps(FakeModel(), tracer, critic=CriticStep(approve_from_round=99, tracer=tracer))
+    steps = _steps(FakeModel(), tracer, critic=CriticStep(FakeCritic(99), tracer))
 
     result = asyncio.run(run_tailoring(RUN, steps, InMemoryCheckpointStorage()))
 
     names = [span.name for span in spans.get_finished_spans()]
-    assert result == RESULT
+    assert result == RESULT_ROUND_3
     assert names.count("step tailor") == names.count("step critic") == MAX_ROUNDS
     assert names[-1] == "step approve"
 
@@ -323,7 +367,7 @@ def test_a_run_killed_inside_the_tailor_critic_loop_resumes_in_the_same_round() 
     model = FakeModel()
 
     def steps() -> Steps:
-        return _steps(model, tracer, critic=CriticStep(approve_from_round=3, tracer=tracer))
+        return _steps(model, tracer, critic=CriticStep(FakeCritic(3), tracer))
 
     # Start, Reader, Profile, Match, Tailor (round 1), Critic (rejects), Tailor (round 2).
     checkpoints = KilledAfter(saves=7)
@@ -331,7 +375,7 @@ def test_a_run_killed_inside_the_tailor_critic_loop_resumes_in_the_same_round() 
         asyncio.run(run_tailoring(RUN, steps(), checkpoints))
     spans.clear()
 
-    assert asyncio.run(run_tailoring(RUN, steps(), checkpoints)) == RESULT
+    assert asyncio.run(run_tailoring(RUN, steps(), checkpoints)) == RESULT_ROUND_3
 
     assert model.calls == 1
     assert [span.name for span in spans.get_finished_spans()] == [
@@ -512,6 +556,156 @@ def test_a_resume_that_cannot_be_searched_stops_the_run() -> None:
                 RUN, _steps(FakeModel(), matcher=Unreachable()), InMemoryCheckpointStorage()
             )
         )
+
+
+GOOD = LineChange(n=2, text="Managed PostgreSQL database migrations", reason="Its words")
+BAD = LineChange(n=4, text="Led a team of 20 engineers", reason="Its words")
+BETTER = LineChange(n=4, text="Coached four junior engineers", reason="Second try")
+
+
+class ScriptedTailor:
+    """Drafts GOOD and BAD first; from then on what `retry` says for line 4. Records its calls."""
+
+    def __init__(self, retry: LineChange | None = BETTER) -> None:
+        self._retry = retry
+        self.first: list[tuple[JobRequirements, MatchReport]] = []
+        self.next: list[tuple[MatchReport, TailoredResume, CriticVerdict]] = []
+
+    async def first_draft(
+        self, requirements: JobRequirements, report: MatchReport
+    ) -> TailoredResume:
+        self.first.append((requirements, report))
+        return self._draft(report, 1, [GOOD, BAD])
+
+    async def next_draft(
+        self,
+        requirements: JobRequirements,
+        report: MatchReport,
+        previous: TailoredResume,
+        verdict: CriticVerdict,
+    ) -> TailoredResume:
+        self.next.append((report, previous, verdict))
+        changes = [GOOD] + ([self._retry] if self._retry else [])
+        return self._draft(report, previous.round + 1, changes)
+
+    @staticmethod
+    def _draft(report: MatchReport, round_: int, changes: list[LineChange]) -> TailoredResume:
+        return TailoredResume(
+            run_id=report.run_id,
+            resume_id=report.resume_id,
+            round=round_,
+            change_log=ChangeLog(changes=changes),
+        )
+
+
+class StrictCritic:
+    """Supports every change except the wording of `BAD`."""
+
+    async def review(self, draft: TailoredResume) -> CriticVerdict:
+        verdicts = [
+            LineVerdict(
+                n=change.n, supported=change != BAD, reason="" if change != BAD else "No 20"
+            )
+            for change in draft.change_log.changes
+        ]
+        return CriticVerdict(
+            run_id=draft.run_id,
+            resume_id=draft.resume_id,
+            round=draft.round,
+            approved=all(item.supported for item in verdicts),
+            verdicts=verdicts,
+        )
+
+
+def _tailored(tailor: ScriptedTailor) -> TailoredResume:
+    steps = _steps(FakeModel(), tailor=tailor, critic=CriticStep(StrictCritic()))
+    return TailoredResume.model_validate_json(
+        asyncio.run(run_tailoring(RUN, steps, InMemoryCheckpointStorage()))
+    )
+
+
+def _judged(*supported: bool, round_: int = 1, resume_id: str = "resume-1") -> CriticVerdict:
+    verdicts = [LineVerdict(n=n, supported=ok) for n, ok in zip((2, 4), supported, strict=False)]
+    return CriticVerdict(
+        run_id=RUN.run_id,
+        resume_id=resume_id,
+        round=round_,
+        approved=all(supported),
+        verdicts=verdicts,
+    )
+
+
+DRAFT = TailoredResume(
+    run_id=RUN.run_id, resume_id="resume-1", round=1, change_log=ChangeLog(changes=[GOOD, BAD])
+)
+
+
+def test_only_changes_with_a_supporting_verdict_reach_the_result() -> None:
+    assert supported_only(DRAFT, _judged(True, True)).change_log.changes == [GOOD, BAD]
+    assert supported_only(DRAFT, _judged(True, False)).change_log.changes == [GOOD]
+    # No verdict is no support, whatever `approved` says.
+    assert supported_only(DRAFT, _judged()).change_log.changes == []
+    assert supported_only(DRAFT, _judged(True)).change_log.changes == [GOOD]
+
+
+@pytest.mark.parametrize(
+    "verdict", [_judged(True, True, round_=2), _judged(True, True, resume_id="x")]
+)
+def test_a_verdict_about_another_draft_supports_nothing(verdict: CriticVerdict) -> None:
+    with pytest.raises(ValueError, match="not about this draft"):
+        supported_only(DRAFT, verdict)
+
+
+def test_a_rejected_change_goes_back_to_the_tailor_with_the_verdict_and_the_draft() -> None:
+    tailor = ScriptedTailor()
+
+    result = _tailored(tailor)
+
+    [(requirements, report)] = tailor.first
+    assert requirements == REQUIREMENTS
+    assert report.resume_id == "resume-1"
+    [(again, previous, verdict)] = tailor.next
+    assert again == report
+    assert previous.change_log.changes == [GOOD, BAD]
+    assert [(item.n, item.supported, item.reason) for item in verdict.verdicts] == [
+        (2, True, ""),
+        (4, False, "No 20"),
+    ]
+    assert (result.round, result.change_log.changes) == (2, [GOOD, BETTER])
+
+
+def test_a_change_still_refused_after_the_last_round_is_left_out_of_the_result() -> None:
+    tailor = ScriptedTailor(retry=BAD)
+
+    result = _tailored(tailor)
+
+    assert len(tailor.next) == MAX_ROUNDS - 1
+    assert (result.round, result.change_log.changes) == (MAX_ROUNDS, [GOOD])
+    assert (result.run_id, result.resume_id) == (RUN.run_id, "resume-1")
+
+
+def test_a_run_killed_between_the_rounds_still_has_its_draft_and_match_report() -> None:
+    """The second round needs what the first left in the workflow state."""
+    tailor = ScriptedTailor()
+    # Start, Reader, Profile, Match, Tailor, Critic: killed after the first verdict.
+    checkpoints = KilledAfter(saves=6)
+    steps = _steps(FakeModel(), tailor=tailor, critic=CriticStep(StrictCritic()))
+
+    with pytest.raises(WorkerKilled):
+        asyncio.run(run_tailoring(RUN, steps, checkpoints))
+    restarted = ScriptedTailor()
+    result = asyncio.run(
+        run_tailoring(
+            RUN,
+            _steps(FakeModel(), tailor=restarted, critic=CriticStep(StrictCritic())),
+            checkpoints,
+        )
+    )
+
+    assert restarted.first == []
+    [(report, previous, _)] = restarted.next
+    assert (report.resume_id, previous.change_log.changes) == ("resume-1", [GOOD, BAD])
+    assert TailoredResume.model_validate_json(result).change_log.changes == [GOOD, BETTER]
 
 
 def test_the_profile_step_sends_on_the_resume_id_and_no_resume_text() -> None:

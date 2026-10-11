@@ -9,7 +9,7 @@ from careercrew_agents.critic import Critic, CriticAgent, CriticPrompt, ResumeCr
 from careercrew_agents.match import Matcher, ResumeMatcher
 from careercrew_agents.profile import Profiler, ResumeProfiler
 from careercrew_agents.reader import MAX_POSTING_CHARS, Reader, ReaderAgent, ReaderPrompt
-from careercrew_agents.steps import MAX_ROUNDS, CriticStep, Steps, default_steps
+from careercrew_agents.steps import MAX_ROUNDS, CriticStep, Steps, default_steps, supported_only
 from careercrew_agents.structured import AgentPrompt, ModelInfo
 from careercrew_agents.tailor import ResumeTailor, Tailor, TailorAgent, TailorPrompt
 from careercrew_agents.workflow import (
@@ -50,6 +50,7 @@ __all__ = [
     "in_memory_checkpoints",
     "load_prompt",
     "run_tailoring",
+    "supported_only",
 ]
 
 _NAME = re.compile(r"[a-z0-9_]+")

@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from careercrew_agents import ModelInfo, ReaderAgent, ReaderPrompt
 from careercrew_contracts import (
+    CriticVerdict,
     Importance,
     JobRequirement,
     JobRequirements,
@@ -15,6 +16,7 @@ from careercrew_contracts import (
     RunRequest,
     RunState,
     SafetyVerdict,
+    TailoredResume,
 )
 from careercrew_models import open_model_client
 from careercrew_ports import ChatModelError
@@ -33,7 +35,7 @@ REQUIREMENTS = JobRequirements(
     role_title="Cloud AI Engineer",
     requirements=[JobRequirement(requirement="Python", importance=Importance.MUST)],
 )
-RESULT = REQUIREMENTS.model_dump_json()
+RESULT = TailoredResume(run_id=RUN.run_id, resume_id="resume-1", round=1).model_dump_json()
 TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
 TRACEPARENT = f"00-{TRACE_ID}-b7ad6b7169203331-01"
 
@@ -78,6 +80,39 @@ class FakeMatcher:
         )
 
 
+class FakeTailor:
+    """Stands in for rewording the resume: a draft without changes, one round after the other."""
+
+    async def first_draft(
+        self, requirements: JobRequirements, report: MatchReport
+    ) -> TailoredResume:
+        return TailoredResume(run_id=report.run_id, resume_id=report.resume_id, round=1)
+
+    async def next_draft(
+        self,
+        requirements: JobRequirements,
+        report: MatchReport,
+        previous: TailoredResume,
+        verdict: CriticVerdict,
+    ) -> TailoredResume:
+        return previous.model_copy(update={"round": previous.round + 1})
+
+
+class FakeCritic:
+    """Stands in for judging a draft: approves every draft from round `approve_from_round` on."""
+
+    def __init__(self, approve_from_round: int = 1) -> None:
+        self._approve_from_round = approve_from_round
+
+    async def review(self, draft: TailoredResume) -> CriticVerdict:
+        return CriticVerdict(
+            run_id=draft.run_id,
+            resume_id=draft.resume_id,
+            round=draft.round,
+            approved=draft.round >= self._approve_from_round,
+        )
+
+
 class FakeStore:
     def __init__(self) -> None:
         self.states: dict[str, RunState] = {}
@@ -112,6 +147,8 @@ def test_a_delivered_run_continues_the_trace_dapr_carried_and_tags_every_span() 
         safety=FakeSafety(),
         profiler=FakeProfiler(),
         matcher=FakeMatcher(),
+        tailor=FakeTailor(),
+        critic=FakeCritic(),
         run_states=FakeStore(),
         settings=load_settings({}),
         telemetry=telemetry,
@@ -156,6 +193,8 @@ def test_dapr_start_up_calls_are_not_traced() -> None:
         safety=FakeSafety(),
         profiler=FakeProfiler(),
         matcher=FakeMatcher(),
+        tailor=FakeTailor(),
+        critic=FakeCritic(),
         run_states=FakeStore(),
         settings=load_settings({}),
         telemetry=telemetry,
@@ -260,6 +299,8 @@ def test_a_delivery_with_a_forged_run_id_tags_nothing() -> None:
         safety=FakeSafety(),
         profiler=FakeProfiler(),
         matcher=FakeMatcher(),
+        tailor=FakeTailor(),
+        critic=FakeCritic(),
         run_states=FakeStore(),
         settings=load_settings({}),
         telemetry=telemetry,

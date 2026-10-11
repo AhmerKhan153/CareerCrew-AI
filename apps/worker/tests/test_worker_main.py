@@ -5,8 +5,16 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from careercrew_agents import Reader, ReaderAgent, ResumeMatcher, ResumeProfiler
+from careercrew_agents import (
+    Reader,
+    ReaderAgent,
+    ResumeCritic,
+    ResumeMatcher,
+    ResumeProfiler,
+    ResumeTailor,
+)
 from careercrew_contracts import (
+    CriticVerdict,
     Importance,
     JobRequirement,
     JobRequirements,
@@ -15,6 +23,7 @@ from careercrew_contracts import (
     RunState,
     RunStatus,
     SafetyVerdict,
+    TailoredResume,
 )
 from careercrew_dapr import DaprRunStateStore
 from careercrew_dapr.checkpoints import DaprCheckpointStorage
@@ -30,7 +39,7 @@ REQUIREMENTS = JobRequirements(
     role_title="Cloud AI Engineer",
     requirements=[JobRequirement(requirement="Python", importance=Importance.MUST)],
 )
-RESULT = REQUIREMENTS.model_dump_json()
+RESULT = TailoredResume(run_id=RUN.run_id, resume_id="resume-1", round=1).model_dump_json()
 
 
 class FakeModel:
@@ -73,6 +82,39 @@ class FakeMatcher:
         )
 
 
+class FakeTailor:
+    """Stands in for rewording the resume: a draft without changes, one round after the other."""
+
+    async def first_draft(
+        self, requirements: JobRequirements, report: MatchReport
+    ) -> TailoredResume:
+        return TailoredResume(run_id=report.run_id, resume_id=report.resume_id, round=1)
+
+    async def next_draft(
+        self,
+        requirements: JobRequirements,
+        report: MatchReport,
+        previous: TailoredResume,
+        verdict: CriticVerdict,
+    ) -> TailoredResume:
+        return previous.model_copy(update={"round": previous.round + 1})
+
+
+class FakeCritic:
+    """Stands in for judging a draft: approves every draft from round `approve_from_round` on."""
+
+    def __init__(self, approve_from_round: int = 1) -> None:
+        self._approve_from_round = approve_from_round
+
+    async def review(self, draft: TailoredResume) -> CriticVerdict:
+        return CriticVerdict(
+            run_id=draft.run_id,
+            resume_id=draft.resume_id,
+            round=draft.round,
+            approved=draft.round >= self._approve_from_round,
+        )
+
+
 class FakeStore:
     def __init__(self) -> None:
         self.states: dict[str, RunState] = {}
@@ -106,6 +148,8 @@ def _app(model: Reader, run_states: RunStateStore, env: dict[str, str] | None = 
         safety=FakeSafety(),
         profiler=FakeProfiler(),
         matcher=FakeMatcher(),
+        tailor=FakeTailor(),
+        critic=FakeCritic(),
         run_states=run_states,
         settings=load_settings(env or {}),
     )
@@ -275,6 +319,8 @@ def test_default_app_wires_the_adapters_from_the_environment(
     monkeypatch.setenv("MODEL_BASE_URL", "http://model.test/v1")
     monkeypatch.setenv("MODEL_READER", "some-model")
     monkeypatch.setenv("MODEL_SAFETY", "some-guard")
+    monkeypatch.setenv("MODEL_TAILOR", "some-tailor")
+    monkeypatch.setenv("MODEL_CRITIC", "another-family")
     app = create_app()
 
     with TestClient(app):
@@ -283,6 +329,8 @@ def test_default_app_wires_the_adapters_from_the_environment(
         safety = app.state.safety
         profiler = app.state.profiler
         matcher = app.state.matcher
+        tailor = app.state.tailor
+        critic = app.state.critic
         checkpoints = app.state.checkpoints(RUN.run_id)
 
     assert isinstance(checkpoints, DaprCheckpointStorage)
@@ -298,6 +346,14 @@ def test_default_app_wires_the_adapters_from_the_environment(
     assert isinstance(profiler, ResumeProfiler)
     # Nor to the MCP server until a run reaches the Match step.
     assert isinstance(matcher, ResumeMatcher)
+    assert isinstance(tailor, ResumeTailor)
+    assert isinstance(critic, ResumeCritic)
+    # Each agent gets its own model: the Critic's must not be the Tailor's.
+    assert (reader.model.name, tailor.model.name, critic.model.name) == (
+        "some-model",
+        "some-tailor",
+        "another-family",
+    )
 
 
 def test_the_default_app_prints_info_lines_from_its_own_packages(

@@ -109,6 +109,10 @@ class ResumeCritic:
         self._tools = tools
         self._agent = agent
 
+    @property
+    def model(self) -> ModelInfo:
+        return self._agent.model
+
     async def review(self, draft: TailoredResume) -> CriticVerdict:
         verdicts = [await self._judge(draft, change) for change in draft.change_log.changes]
         refused = sum(not verdict.supported for verdict in verdicts)

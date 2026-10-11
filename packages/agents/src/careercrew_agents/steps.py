@@ -1,23 +1,26 @@
 """The steps of the tailoring workflow, as Agent Framework executors.
 
-The Reader is real: a safety check on the posting, then the tool-less Reader agent. So are
-Profile, which stores the resume as searchable lines, and Match, which finds the lines that
-support each requirement. Every other step still returns a fixed value; later stories replace
-one step at a time. The step IDs must stay the same, because a checkpoint names the step each
+Reader: a safety check on the posting, then the tool-less Reader agent. Profile stores the
+resume as searchable lines. Match finds the lines that support each requirement. Tailor rewords
+those lines and Critic judges each rewording, for at most `MAX_ROUNDS` rounds. Approve still
+asks nobody (P2-08). The step IDs must stay the same, because a checkpoint names the step each
 waiting message is for.
 """
 
 import logging
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import Never
+from typing import Any, Never
 
 from agent_framework import Executor, WorkflowContext, handler
 
+from careercrew_agents.critic import Critic
 from careercrew_agents.match import Matcher
 from careercrew_agents.profile import Profiler
 from careercrew_agents.reader import MAX_POSTING_CHARS, Reader
+from careercrew_agents.tailor import Tailor
 from careercrew_contracts import (
+    ChangeLog,
     CriticVerdict,
     JobRequirements,
     MatchReport,
@@ -37,6 +40,8 @@ MAX_ROUNDS = 3
 RESUME_FILE_KEY = "resume_file"
 SAFETY_KEY = "safety"
 REQUIREMENTS_KEY = "requirements"
+REPORT_KEY = "match_report"
+DRAFT_KEY = "draft"
 RESULT_KEY = "result"
 
 
@@ -73,7 +78,7 @@ class ReaderStep(_Step):
         with self._span():
             ctx.set_state(SAFETY_KEY, await self._check(request))
             requirements = await self._reader.extract(request)
-            # Until the Tailor exists, the requirements are the run's result.
+            # Match and Tailor read the requirements from the state.
             ctx.set_state(REQUIREMENTS_KEY, requirements.model_dump_json())
             ctx.set_state(RESUME_FILE_KEY, request.resume_file)
             await ctx.send_message(requirements)
@@ -134,64 +139,68 @@ class MatchStep(_Step):
     @handler
     async def match(self, profile: ResumeProfile, ctx: WorkflowContext[MatchReport]) -> None:
         with self._span():
-            requirements = JobRequirements.model_validate_json(
-                _text_state(ctx.get_state(REQUIREMENTS_KEY), REQUIREMENTS_KEY)
-            )
-            await ctx.send_message(await self._matcher.match(requirements, profile.resume_id))
+            report = await self._matcher.match(_requirements(ctx), profile.resume_id)
+            await ctx.send_message(report)
 
 
 class TailorStep(_Step):
-    """Step 4 (stub): an empty draft, and another one for each rejection."""
+    """Step 4: reword resume lines for the posting; after a rejection, try the refused ones again.
+
+    The match report and the latest draft are kept in the workflow state, because a later
+    round starts from the Critic's verdict and needs both.
+    """
 
     STEP_ID = "tailor"
+
+    def __init__(self, tailor: Tailor, tracer: Tracer | None = None) -> None:
+        super().__init__(tracer)
+        self._tailor = tailor
 
     @handler
     async def first_draft(self, report: MatchReport, ctx: WorkflowContext[TailoredResume]) -> None:
         with self._span():
-            await ctx.send_message(
-                TailoredResume(run_id=report.run_id, resume_id=report.resume_id, round=1)
-            )
+            ctx.set_state(REPORT_KEY, report.model_dump_json())
+            draft = await self._tailor.first_draft(_requirements(ctx), report)
+            await self._send(draft, ctx)
 
     @handler
     async def next_draft(
         self, verdict: CriticVerdict, ctx: WorkflowContext[TailoredResume]
     ) -> None:
         with self._span():
-            await ctx.send_message(
-                TailoredResume(
-                    run_id=verdict.run_id, resume_id=verdict.resume_id, round=verdict.round + 1
-                )
+            report = MatchReport.model_validate_json(
+                _text_state(ctx.get_state(REPORT_KEY), REPORT_KEY)
             )
+            draft = await self._tailor.next_draft(_requirements(ctx), report, _draft(ctx), verdict)
+            await self._send(draft, ctx)
+
+    async def _send(self, draft: TailoredResume, ctx: WorkflowContext[TailoredResume]) -> None:
+        ctx.set_state(DRAFT_KEY, draft.model_dump_json())
+        await ctx.send_message(draft)
 
 
 class CriticStep(_Step):
-    """Step 5 (stub): approves every draft from round `approve_from_round` on."""
+    """Step 5: judge every changed line of the draft against the resume's own line."""
 
     STEP_ID = "critic"
 
-    def __init__(self, approve_from_round: int = 1, tracer: Tracer | None = None) -> None:
+    def __init__(self, critic: Critic, tracer: Tracer | None = None) -> None:
         super().__init__(tracer)
-        self._approve_from_round = approve_from_round
+        self._critic = critic
 
     @handler
     async def review(self, draft: TailoredResume, ctx: WorkflowContext[CriticVerdict]) -> None:
         with self._span():
-            approved = draft.round >= self._approve_from_round
-            await ctx.send_message(
-                CriticVerdict(
-                    run_id=draft.run_id,
-                    resume_id=draft.resume_id,
-                    round=draft.round,
-                    approved=approved,
-                )
-            )
+            await ctx.send_message(await self._critic.review(draft))
 
 
 class ApproveStep(_Step):
-    """Step 6 (stub): accepts the verdict without asking anyone and ends the run.
+    """Step 6 (no human yet): end the run with the changes the Critic supported.
 
-    The result is also kept in the workflow state, so the last checkpoint holds it: a run that
-    stopped after this step, but before its result was saved, can still be finished.
+    A change that is still refused when the rounds are used up, or that got no verdict, is
+    left out: the resume's own line stands. The result is also kept in the workflow state, so
+    the last checkpoint holds it: a run that stopped after this step, but before its result
+    was saved, can still be finished.
     """
 
     STEP_ID = "approve"
@@ -199,9 +208,39 @@ class ApproveStep(_Step):
     @handler
     async def approve(self, verdict: CriticVerdict, ctx: WorkflowContext[Never, str]) -> None:
         with self._span():
-            result = _text_state(ctx.get_state(REQUIREMENTS_KEY), REQUIREMENTS_KEY)
+            result = supported_only(_draft(ctx), verdict).model_dump_json()
             ctx.set_state(RESULT_KEY, result)
             await ctx.yield_output(result)
+
+
+def supported_only(draft: TailoredResume, verdict: CriticVerdict) -> TailoredResume:
+    """The draft without the changes its verdict does not support.
+
+    Raises `ValueError` when the verdict is about another draft: a wording nobody judged must
+    not reach the result.
+    """
+    if (verdict.resume_id, verdict.round) != (draft.resume_id, draft.round):
+        raise ValueError("The verdict is not about this draft")
+    supported = {item.n for item in verdict.verdicts if item.supported}
+    kept = [change for change in draft.change_log.changes if change.n in supported]
+    if len(kept) < len(draft.change_log.changes):
+        logger.info(
+            "Run %s: %d of %d changes left out: the Critic did not support them",
+            draft.run_id,
+            len(draft.change_log.changes) - len(kept),
+            len(draft.change_log.changes),
+        )
+    return draft.model_copy(update={"change_log": ChangeLog(changes=kept)})
+
+
+def _requirements(ctx: WorkflowContext[Any, Any]) -> JobRequirements:
+    return JobRequirements.model_validate_json(
+        _text_state(ctx.get_state(REQUIREMENTS_KEY), REQUIREMENTS_KEY)
+    )
+
+
+def _draft(ctx: WorkflowContext[Any, Any]) -> TailoredResume:
+    return TailoredResume.model_validate_json(_text_state(ctx.get_state(DRAFT_KEY), DRAFT_KEY))
 
 
 def needs_another_round(verdict: CriticVerdict) -> bool:
@@ -226,14 +265,16 @@ def default_steps(
     reader: Reader,
     profiler: Profiler,
     matcher: Matcher,
+    tailor: Tailor,
+    critic: Critic,
     tracer: Tracer | None = None,
 ) -> Steps:
     return Steps(
         reader=ReaderStep(safety, reader, tracer),
         profile=ProfileStep(profiler, tracer),
         match=MatchStep(matcher, tracer),
-        tailor=TailorStep(tracer),
-        critic=CriticStep(tracer=tracer),
+        tailor=TailorStep(tailor, tracer),
+        critic=CriticStep(critic, tracer),
         approve=ApproveStep(tracer),
     )
 
