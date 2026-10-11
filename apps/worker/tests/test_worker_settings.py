@@ -53,3 +53,26 @@ def test_invalid_model_timeout_fails_at_startup(timeout: str) -> None:
 def test_invalid_dapr_port_fails_at_startup() -> None:
     with pytest.raises(ValueError, match="DAPR_HTTP_PORT"):
         load_settings({"DAPR_HTTP_PORT": "abc"})
+
+
+def test_the_profile_step_defaults_match_the_local_stack() -> None:
+    settings = load_settings({})
+    assert (settings.files, settings.secrets) == ("files", "secrets")
+    assert settings.embedding_model == "nomic-embed-text"
+    assert settings.documentdb_database == "careercrew"
+    assert settings.documentdb_uri_secret == "documentdb-uri"  # noqa: S105 (a name)
+
+
+def test_the_profile_step_values_come_from_the_environment() -> None:
+    settings = load_settings(
+        {
+            "DAPR_FILES": "blobs",
+            "DAPR_SECRETS": "vault",
+            "MODEL_EMBEDDING": "text-embedding-3-small",
+            "DOCUMENTDB_DATABASE": "cc",
+            "DOCUMENTDB_URI_SECRET": "db-address",
+        }
+    )
+    assert (settings.files, settings.secrets) == ("blobs", "vault")
+    assert settings.embedding_model == "text-embedding-3-small"
+    assert (settings.documentdb_database, settings.documentdb_uri_secret) == ("cc", "db-address")

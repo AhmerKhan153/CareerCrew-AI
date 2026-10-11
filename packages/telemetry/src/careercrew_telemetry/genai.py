@@ -5,26 +5,45 @@ input, so they never reach a span.
 """
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 
 from opentelemetry.trace import Span, SpanKind, StatusCode, Tracer
 
 
-@contextmanager
 def chat_span(
     tracer: Tracer, *, model: str, provider: str, server_address: str | None, max_tokens: int
-) -> Iterator[Span]:
+) -> AbstractContextManager[Span]:
     """Time one chat completion call. An exception marks the span failed and is re-raised."""
+    attributes: dict[str, str | int] = {"gen_ai.request.max_tokens": max_tokens}
+    return _model_call_span(tracer, "chat", model, provider, server_address, attributes)
+
+
+def embeddings_span(
+    tracer: Tracer, *, model: str, provider: str, server_address: str | None
+) -> AbstractContextManager[Span]:
+    """Time one call that turns texts into vectors. Fails like `chat_span`."""
+    return _model_call_span(tracer, "embeddings", model, provider, server_address, {})
+
+
+@contextmanager
+def _model_call_span(
+    tracer: Tracer,
+    operation: str,
+    model: str,
+    provider: str,
+    server_address: str | None,
+    extra: dict[str, str | int],
+) -> Iterator[Span]:
     attributes: dict[str, str | int] = {
-        "gen_ai.operation.name": "chat",
+        "gen_ai.operation.name": operation,
         "gen_ai.provider.name": provider,
         "gen_ai.request.model": model,
-        "gen_ai.request.max_tokens": max_tokens,
+        **extra,
     }
     if server_address:
         attributes["server.address"] = server_address
     with tracer.start_as_current_span(
-        f"chat {model}",
+        f"{operation} {model}",
         kind=SpanKind.CLIENT,
         attributes=attributes,
         record_exception=False,

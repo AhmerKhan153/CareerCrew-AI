@@ -81,13 +81,32 @@ class JobRequirements(_Contract):
     requirements: list[JobRequirement] = Field(min_length=1)
 
 
-class ResumeProfile(_Contract):
-    """What the Profile step returns. Placeholder shape until P2-03 fills in the profile."""
+class ResumeLine(_Contract):
+    """One line of a resume, as the Profile step stores it."""
 
-    schema_version: Literal["1"] = "1"
+    n: int = Field(ge=0, description="Position in the resume, from 0.")
+    section: str = Field(default="", description="The heading the line is under, if any.")
+    text: str = Field(min_length=1, description="The line itself; untrusted text.")
+
+
+class ResumeLineMatch(_Contract):
+    """A stored line that a search found, with how close it is to what was asked."""
+
+    line: ResumeLine
+    score: float = Field(description="Similarity to the query; higher is closer.")
+
+
+class ResumeProfile(_Contract):
+    """What the Profile step returns: where the resume's lines are, not the lines themselves.
+
+    Later steps look lines up in the resume store by `resume_id`, so no resume text travels
+    between steps or into checkpoints.
+    """
+
+    schema_version: Literal["2"] = "2"
     run_id: str
     resume_file: str = Field(min_length=1)
-    lines: list[str] = Field(default_factory=list, description="Resume lines; untrusted text.")
+    resume_id: str = Field(min_length=1, description="The resume's key in the resume store.")
 
 
 class MatchReport(_Contract):

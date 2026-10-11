@@ -23,6 +23,7 @@ from careercrew_contracts import (
     Importance,
     JobRequirement,
     JobRequirements,
+    ResumeProfile,
     RunRequest,
     SafetyVerdict,
 )
@@ -77,6 +78,17 @@ class FakeSafety:
         return self._verdict
 
 
+class FakeProfiler:
+    """Stands in for reading and storing the resume; remembers the files it was asked for."""
+
+    def __init__(self) -> None:
+        self.files: list[str] = []
+
+    async def profile(self, resume_file: str) -> str:
+        self.files.append(resume_file)
+        return "resume-1"
+
+
 class WorkerKilled(BaseException):
     """Stands in for the process dying. Not an `Exception`: nothing may catch and handle it."""
 
@@ -120,9 +132,10 @@ def _steps(
     model: FakeModel,
     tracer: Tracer | None = None,
     safety: FakeSafety | None = None,
+    profiler: FakeProfiler | None = None,
     **replaced: Executor,
 ) -> Steps:
-    steps = default_steps(safety or FakeSafety(), model, tracer)
+    steps = default_steps(safety or FakeSafety(), model, profiler or FakeProfiler(), tracer)
     return dataclasses.replace(steps, **replaced)
 
 
@@ -388,3 +401,28 @@ def test_only_the_checked_part_of_a_long_posting_is_what_the_reader_gets() -> No
     )
 
     assert safety.checked == ["x" * MAX_POSTING_CHARS]
+
+
+def test_the_profile_step_profiles_the_runs_resume_file_once() -> None:
+    profiler = FakeProfiler()
+
+    result = asyncio.run(
+        run_tailoring(RUN, _steps(FakeModel(), profiler=profiler), InMemoryCheckpointStorage())
+    )
+
+    assert result == RESULT
+    assert profiler.files == [RUN.resume_file]
+
+
+def test_the_profile_step_sends_on_the_resume_id_and_no_resume_text() -> None:
+    checkpoints = KilledAfter(saves=AFTER_PROFILE)
+
+    with pytest.raises(WorkerKilled):
+        asyncio.run(run_tailoring(RUN, _steps(FakeModel()), checkpoints))
+
+    latest = asyncio.run(checkpoints.get_latest(workflow_name=WORKFLOW_NAME))
+    assert latest is not None
+    (message,) = latest.messages["profile"]
+    assert message.data == ResumeProfile(
+        run_id=RUN.run_id, resume_file=RUN.resume_file, resume_id="resume-1"
+    )

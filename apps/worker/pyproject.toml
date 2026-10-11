@@ -8,8 +8,10 @@ dependencies = [
   "careercrew-agents",
   "careercrew-contracts",
   "careercrew-dapr",
+  "careercrew-documentdb",
   "careercrew-ports",
   "careercrew-telemetry",
+  "docling-slim[format-docx]>=2.137,<3",   # DOCX only: no PyTorch, no model downloads
   "fastapi>=0.142",
   "httpx>=0.27",
   "httpx2>=2.13",
@@ -28,5 +30,6 @@ packages = ["src/careercrew_worker"]
 careercrew-agents = { workspace = true }
 careercrew-contracts = { workspace = true }
 careercrew-dapr = { workspace = true }
+careercrew-documentdb = { workspace = true }
 careercrew-ports = { workspace = true }
 careercrew-telemetry = { workspace = true }

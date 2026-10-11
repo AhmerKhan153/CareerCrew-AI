@@ -5,7 +5,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from careercrew_agents import Reader, ReaderAgent
+from careercrew_agents import Reader, ReaderAgent, ResumeProfiler
 from careercrew_contracts import (
     Importance,
     JobRequirement,
@@ -52,6 +52,17 @@ class FakeSafety:
         return SafetyVerdict(flagged=False)
 
 
+class FakeProfiler:
+    """Stands in for reading and storing the resume; remembers the files it was asked for."""
+
+    def __init__(self) -> None:
+        self.files: list[str] = []
+
+    async def profile(self, resume_file: str) -> str:
+        self.files.append(resume_file)
+        return "resume-1"
+
+
 class FakeStore:
     def __init__(self) -> None:
         self.states: dict[str, RunState] = {}
@@ -81,7 +92,11 @@ class BuggyModel:
 def _app(model: Reader, run_states: RunStateStore, env: dict[str, str] | None = None) -> FastAPI:
     """Build the app with fakes and settings that ignore the developer's own environment."""
     return create_app(
-        reader=model, safety=FakeSafety(), run_states=run_states, settings=load_settings(env or {})
+        reader=model,
+        safety=FakeSafety(),
+        profiler=FakeProfiler(),
+        run_states=run_states,
+        settings=load_settings(env or {}),
     )
 
 
@@ -255,6 +270,7 @@ def test_default_app_wires_the_adapters_from_the_environment(
         run_states = app.state.run_states
         reader = app.state.reader
         safety = app.state.safety
+        profiler = app.state.profiler
         checkpoints = app.state.checkpoints(RUN.run_id)
 
     assert isinstance(checkpoints, DaprCheckpointStorage)
@@ -266,6 +282,8 @@ def test_default_app_wires_the_adapters_from_the_environment(
     assert reader.model.server_address == "model.test"
     assert isinstance(safety, LlamaGuardSafetyCheck)
     assert safety.name == "some-guard"
+    # Nothing connects to the resume store until a run needs it, so no sidecar is needed here.
+    assert isinstance(profiler, ResumeProfiler)
 
 
 def test_the_default_app_prints_info_lines_from_its_own_packages(

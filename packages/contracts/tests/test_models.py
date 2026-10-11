@@ -7,6 +7,8 @@ from careercrew_contracts import (
     JobRequirement,
     JobRequirements,
     MatchReport,
+    ResumeLine,
+    ResumeLineMatch,
     ResumeProfile,
     RunAccepted,
     RunRequest,
@@ -86,21 +88,26 @@ def test_run_state_rejects_unknown_fields() -> None:
 
 
 def test_workflow_step_messages_carry_the_run_id_and_version() -> None:
-    profile = ResumeProfile(run_id="abc", resume_file="resumes/me.pdf")
     report = MatchReport(run_id="abc")
     draft = TailorDraft(run_id="abc", round=1)
     verdict = CriticVerdict(run_id="abc", round=1, approved=True)
 
-    for message in (profile, report, draft, verdict):
+    for message in (report, draft, verdict):
         assert message.schema_version == "1"
         assert message.run_id == "abc"
-    assert (profile.lines, report.met, report.gaps, draft.text, verdict.rejected_lines) == (
-        [],
-        [],
-        [],
-        "",
-        [],
-    )
+    assert (report.met, report.gaps, draft.text, verdict.rejected_lines) == ([], [], "", [])
+
+
+def test_a_resume_profile_points_at_the_stored_resume_and_carries_no_lines() -> None:
+    profile = ResumeProfile(run_id="abc", resume_file="resumes/me.docx", resume_id="9f2c")
+
+    assert (profile.schema_version, profile.run_id, profile.resume_id) == ("2", "abc", "9f2c")
+    with pytest.raises(ValidationError):
+        ResumeProfile(run_id="abc", resume_file="resumes/me.docx", resume_id="")
+    with pytest.raises(ValidationError):
+        ResumeProfile.model_validate(
+            {"run_id": "abc", "resume_file": "r.docx", "resume_id": "9f2c", "lines": ["x"]}
+        )
 
 
 @pytest.mark.parametrize("round_number", [0, -1])
@@ -116,3 +123,20 @@ def test_a_safety_verdict_is_a_flag_with_an_optional_short_label() -> None:
     assert SafetyVerdict(flagged=True, category="S1").schema_version == "1"
     with pytest.raises(ValidationError):
         SafetyVerdict(flagged=True, category="x" * 41)
+
+
+def test_a_resume_line_has_a_position_a_section_and_text() -> None:
+    line = ResumeLine(n=7, section="Experience", text="Built REST APIs with FastAPI")
+    assert (line.n, line.section, line.text) == (7, "Experience", "Built REST APIs with FastAPI")
+    assert ResumeLine(n=0, text="Jane Doe").section == ""
+
+
+@pytest.mark.parametrize("fields", [{"n": -1, "text": "x"}, {"n": 0, "text": ""}])
+def test_a_resume_line_needs_a_position_from_zero_and_some_text(fields: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        ResumeLine.model_validate(fields)
+
+
+def test_a_resume_line_match_is_a_line_with_its_score() -> None:
+    match = ResumeLineMatch(line=ResumeLine(n=0, text="Jane Doe"), score=0.55)
+    assert (match.line.n, match.score) == (0, 0.55)

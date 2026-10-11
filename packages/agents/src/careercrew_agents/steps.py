@@ -1,7 +1,8 @@
 """The steps of the tailoring workflow, as Agent Framework executors.
 
-The Reader is real: a safety check on the posting, then the tool-less Reader agent. Every
-other step still returns a fixed value; later stories replace one step at a time. The step IDs
+The Reader is real: a safety check on the posting, then the tool-less Reader agent. So is
+Profile: it stores the resume as searchable lines. Every other step still returns a fixed
+value; later stories replace one step at a time. The step IDs
 must stay the same, because a checkpoint names the step each waiting message is for.
 """
 
@@ -12,6 +13,7 @@ from typing import Never
 
 from agent_framework import Executor, WorkflowContext, handler
 
+from careercrew_agents.profile import Profiler
 from careercrew_agents.reader import MAX_POSTING_CHARS, Reader
 from careercrew_contracts import (
     CriticVerdict,
@@ -89,9 +91,16 @@ class ReaderStep(_Step):
 
 
 class ProfileStep(_Step):
-    """Step 2 (stub): an empty profile of the resume file."""
+    """Step 2: make sure the resume is stored as searchable lines, and say where.
+
+    Only the resume's ID goes on to the next step: the lines stay in the resume store.
+    """
 
     STEP_ID = "profile"
+
+    def __init__(self, profiler: Profiler, tracer: Tracer | None = None) -> None:
+        super().__init__(tracer)
+        self._profiler = profiler
 
     @handler
     async def profile(
@@ -99,8 +108,11 @@ class ProfileStep(_Step):
     ) -> None:
         with self._span():
             resume_file = _text_state(ctx.get_state(RESUME_FILE_KEY), RESUME_FILE_KEY)
+            resume_id = await self._profiler.profile(resume_file)
             await ctx.send_message(
-                ResumeProfile(run_id=requirements.run_id, resume_file=resume_file)
+                ResumeProfile(
+                    run_id=requirements.run_id, resume_file=resume_file, resume_id=resume_id
+                )
             )
 
 
@@ -183,10 +195,12 @@ class Steps:
     approve: Executor
 
 
-def default_steps(safety: SafetyCheck, reader: Reader, tracer: Tracer | None = None) -> Steps:
+def default_steps(
+    safety: SafetyCheck, reader: Reader, profiler: Profiler, tracer: Tracer | None = None
+) -> Steps:
     return Steps(
         reader=ReaderStep(safety, reader, tracer),
-        profile=ProfileStep(tracer),
+        profile=ProfileStep(profiler, tracer),
         match=MatchStep(tracer),
         tailor=TailorStep(tracer),
         critic=CriticStep(tracer=tracer),
