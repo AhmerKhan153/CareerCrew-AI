@@ -41,6 +41,7 @@ MAX_LINES_PER_DRAFT = 12
 MAX_OUTPUT_TOKENS = 512
 # A note under the line (a requirement, a refused wording, the Critic's reason) is cut to this.
 MAX_NOTE_CHARS = 300
+MAX_REASON_CHARS = 300
 
 _LINE_TAG = "resume_line"
 _NO_REASON = "No reason given"
@@ -72,7 +73,9 @@ class TailorOutput(BaseModel):
 
     # The order is the order the model writes in: naming the requirement first keeps a small
     # model from copying the line and explaining afterwards.
-    reason: str = Field(min_length=1, max_length=300)
+    # The reason may run longer than a change keeps: a model does not count characters, and
+    # `reword` cuts it. A wording over the limit is asked for again.
+    reason: str = Field(min_length=1, max_length=1000)
     text: str = Field(min_length=1, max_length=500)
 
 
@@ -146,7 +149,9 @@ class TailorAgent:
             return None  # the line as it is, or the wording that was already refused
         try:
             return LineChange(
-                n=item.line.n, text=text, reason=_one_line(output.reason) or _NO_REASON
+                n=item.line.n,
+                text=text,
+                reason=_one_line(output.reason)[:MAX_REASON_CHARS] or _NO_REASON,
             )
         except ValidationError:
             return None  # nothing is left of it once it is put on one line
