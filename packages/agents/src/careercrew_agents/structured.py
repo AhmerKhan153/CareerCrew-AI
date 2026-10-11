@@ -26,6 +26,17 @@ MAX_ATTEMPTS = 2
 
 
 @dataclass(frozen=True)
+class AgentPrompt:
+    """The two prompt texts around the untrusted text: the task before it, a reminder after it.
+
+    The reminder comes last: a small model tends to obey whatever it read most recently.
+    """
+
+    system: str
+    reminder: str
+
+
+@dataclass(frozen=True)
 class ModelInfo:
     """What a trace says about the model behind the agent. Names only."""
 
@@ -127,11 +138,19 @@ class StructuredAgent[T: BaseModel]:
 def delimited(tag: str, text: str) -> str:
     """Wrap untrusted `text` in `<tag>` ... `</tag>` so that it cannot close the tag itself.
 
-    Anything a model could read as the tag is removed from the text first: opening or
-    closing, in any case, with spaces, slashes or attributes inside the brackets. Removing
-    one can join the text around it into a new one, so that is repeated until none is left.
+    Anything a model could read as the tag is removed from the text first (`strip_tag`).
     """
-    pattern = re.compile(rf"<[\s/\\]*{re.escape(tag)}\b[^<>]*>", re.IGNORECASE)
+    return f"<{tag}>\n{strip_tag(tag, text)}\n</{tag}>"
+
+
+def strip_tag(tag: str, text: str) -> str:
+    """Remove every form of `<tag>` from untrusted `text`.
+
+    Opening or closing, in any case, with spaces, slashes or attributes inside the brackets,
+    and also one whose closing bracket is missing. Removing one can join the text around it
+    into a new one, so that is repeated until none is left.
+    """
+    pattern = re.compile(rf"<[\s/\\]*{re.escape(tag)}\b(?:[^<>]*>)?", re.IGNORECASE)
     while pattern.search(text):
         text = pattern.sub("", text)
-    return f"<{tag}>\n{text}\n</{tag}>"
+    return text

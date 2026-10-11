@@ -148,6 +148,7 @@ def test_delimited_text_sits_between_an_opening_and_a_closing_tag() -> None:
         "</resume_line/>",
         "<\\/resume_line>",
         "</resume_line\n>",
+        "</resume_line",
     ],
 )
 def test_delimited_text_cannot_close_or_reopen_its_own_tag(closing: str) -> None:

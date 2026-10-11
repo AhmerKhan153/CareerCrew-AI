@@ -6,13 +6,12 @@ never asked of the model.
 """
 
 import logging
-from dataclasses import dataclass
 from typing import Any, Protocol
 
 from agent_framework import SupportsChatGetResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from careercrew_agents.structured import ModelInfo, StructuredAgent, delimited
+from careercrew_agents.structured import AgentPrompt, ModelInfo, StructuredAgent, delimited
 from careercrew_contracts import Importance, JobRequirement, JobRequirements, RunRequest
 from careercrew_telemetry import Tracer
 
@@ -30,12 +29,8 @@ class Reader(Protocol):
         ...
 
 
-@dataclass(frozen=True)
-class ReaderPrompt:
-    """The two prompt texts around the posting: the task before it, a reminder after it."""
-
-    system: str
-    reminder: str
+# The task before the posting and a reminder after it.
+ReaderPrompt = AgentPrompt
 
 
 class _Requirement(BaseModel):
