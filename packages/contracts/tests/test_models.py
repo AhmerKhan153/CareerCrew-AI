@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 from pydantic import ValidationError
 
@@ -19,6 +21,8 @@ from careercrew_contracts import (
     ResumeLineMatch,
     ResumeProfile,
     RunAccepted,
+    RunEvent,
+    RunEventType,
     RunRequest,
     RunResult,
     RunState,
@@ -290,3 +294,44 @@ def test_a_coach_request_carries_the_gaps_of_one_run() -> None:
 def test_an_interview_question_is_one_short_line_about_one_gap(fields: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         InterviewQuestion.model_validate(fields)
+
+
+def test_a_run_event_says_what_happened_when_and_in_which_trace() -> None:
+    at = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
+    event = RunEvent(
+        run_id="abc",
+        type=RunEventType.STEP_STARTED,
+        step="critic",
+        detail="round 2",
+        at=at,
+        trace_id="0af7651916cd43dd8448eb211c80319c",
+    )
+
+    assert (event.schema_version, event.step, event.detail, event.at) == (
+        "1",
+        "critic",
+        "round 2",
+        at,
+    )
+    started = RunEvent(run_id="abc", type=RunEventType.RUN_STARTED, at=at)
+    assert (started.step, started.detail, started.trace_id) == (None, "", None)
+    assert RunEvent.model_validate_json(event.model_dump_json()) == event
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"detail": "x" * 121},
+        {"step": "x" * 41},
+        {"trace_id": "not-a-trace"},
+        {"type": "step_exploded"},
+        {"posting": "We are hiring"},
+    ],
+)
+def test_a_run_event_is_short_and_has_no_room_for_text_from_outside(
+    fields: dict[str, object],
+) -> None:
+    base = {"run_id": "abc", "type": "run_started", "at": "2026-10-11T12:00:00Z"}
+
+    with pytest.raises(ValidationError):
+        RunEvent.model_validate({**base, **fields})

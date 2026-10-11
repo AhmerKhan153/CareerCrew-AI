@@ -4,6 +4,7 @@ Changing a model's shape means bumping its ``schema_version`` and updating every
 (AGENTS.md §3).
 """
 
+from datetime import datetime
 from enum import StrEnum
 from typing import Literal
 from uuid import uuid4
@@ -246,6 +247,34 @@ class RunResult(_Contract):
     resume: TailoredResume
     interview: InterviewQuestions | None = Field(
         default=None, description="None when the Coach could not be asked."
+    )
+
+
+class RunEventType(StrEnum):
+    RUN_STARTED = "run_started"
+    STEP_STARTED = "step_started"
+    STEP_FINISHED = "step_finished"
+    RUN_FINISHED = "run_finished"
+    RUN_ERROR = "run_error"
+
+
+class RunEvent(_Contract):
+    """One thing that happened in a run, for whoever watches it live.
+
+    Written by code only: names, a round, a time and a trace ID. Never text from a posting,
+    a resume or a model.
+    """
+
+    schema_version: Literal["1"] = "1"
+    run_id: str
+    type: RunEventType
+    step: str | None = Field(
+        default=None, max_length=40, description="The step's ID; None for run events."
+    )
+    detail: str = Field(default="", max_length=120, description='Fixed wording, e.g. "round 2".')
+    at: datetime = Field(description="When it happened, in UTC.")
+    trace_id: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{32}$", description="The trace that shows this event."
     )
 
 
