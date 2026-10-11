@@ -8,12 +8,8 @@ import pytest
 from agent_framework import BaseChatClient, ChatResponse, Message
 from agent_framework.exceptions import ChatClientException
 
-from careercrew_agents.reader import (
-    MAX_POSTING_CHARS,
-    ModelInfo,
-    ReaderAgent,
-    ReaderPrompt,
-)
+from careercrew_agents.reader import MAX_POSTING_CHARS, ReaderAgent, ReaderPrompt
+from careercrew_agents.structured import ModelInfo
 from careercrew_contracts import Importance, JobRequirement, JobRequirements, RunRequest
 from careercrew_ports import ChatModelError
 from careercrew_telemetry.testing import in_memory_telemetry
@@ -177,7 +173,7 @@ def test_an_answer_outside_the_shape_is_asked_for_once_more(
 ) -> None:
     client = FakeChatClient(bad, ANSWER)
 
-    with caplog.at_level(logging.WARNING, logger="careercrew_agents.reader"):
+    with caplog.at_level(logging.WARNING, logger="careercrew_agents.structured"):
         requirements = asyncio.run(_reader(client).extract(RUN))
 
     assert requirements.role_title == "Cloud AI Engineer"
