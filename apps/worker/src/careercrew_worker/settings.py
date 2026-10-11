@@ -24,6 +24,7 @@ class Settings:
     model_base_url: str
     model: str
     model_reasoning_effort: str | None
+    tailor_model: str
     safety_model: str
     embedding_model: str
     model_timeout_seconds: float
@@ -48,6 +49,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         model_base_url=source.get("MODEL_BASE_URL", "http://localhost:11434/v1"),
         model=source.get("MODEL_READER", "qwen3:4b"),
         model_reasoning_effort=source.get("MODEL_REASONING_EFFORT", "").strip() or None,
+        tailor_model=source.get("MODEL_TAILOR", "qwen3:4b"),
         safety_model=source.get("MODEL_SAFETY", "careercrew-guard"),
         embedding_model=source.get("MODEL_EMBEDDING", "nomic-embed-text"),
         model_timeout_seconds=_seconds("MODEL_TIMEOUT_SECONDS", source, "300"),

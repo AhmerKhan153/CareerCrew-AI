@@ -14,6 +14,7 @@ def test_defaults_match_the_local_stack() -> None:
     assert settings.model == "qwen3:4b"
     assert settings.model_reasoning_effort is None
     assert settings.safety_model == "careercrew-guard"
+    assert settings.tailor_model == "qwen3:4b"
     assert settings.model_timeout_seconds == 300.0
 
 
@@ -29,6 +30,7 @@ def test_values_come_from_the_environment() -> None:
             "MODEL_READER": "gpt-5.4-nano",
             "MODEL_REASONING_EFFORT": " low ",
             "MODEL_SAFETY": "guard",
+            "MODEL_TAILOR": "gpt-5.4-mini",
             "MODEL_TIMEOUT_SECONDS": "30",
         }
     )
@@ -41,6 +43,7 @@ def test_values_come_from_the_environment() -> None:
     assert settings.model == "gpt-5.4-nano"
     assert settings.model_reasoning_effort == "low"
     assert settings.safety_model == "guard"
+    assert settings.tailor_model == "gpt-5.4-mini"
     assert settings.model_timeout_seconds == 30.0
 
 
