@@ -162,8 +162,13 @@ whole trace visible.
 - **Status:** in-progress
 - **Story:** As a user, I watch every step of my run live.
 - **Acceptance criteria:**
-  - [ ] Every workflow step emits AG-UI events; the API streams them over SSE
+  - [x] Every workflow step emits AG-UI events; the API streams them over SSE
+        (the Worker records `RunEvent`s; `GET /runs/{run_id}/events` sends them as AG-UI events; seen live
+        on 11 Oct: 20 events of one run, as they happened)
   - [ ] React + Vite app shows a live timeline and run graph, with a trace link per step
+        (`apps/web` is built, type-checked, tested and served; the event stream reaches it. Not yet looked
+        at in a browser by a person, and the trace link's address is not confirmed)
+- **Refs:** ADR-0013
 
 ### P2-08 · Human approval and DOCX
 - **Status:** todo

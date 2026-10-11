@@ -4,7 +4,7 @@
 
 **Last updated:** 2026-10-11
 **Current phase:** Phase 2 — Agents, locally (started early, 5 Oct)
-**Next milestone:** watch a run live: AG-UI events and the Mission Control web app (P2-07).
+**Next milestone:** P2-07 closes once the page has been looked at in a browser; then human approval and DOCX (P2-08).
 
 ## Done
 
@@ -108,9 +108,21 @@
   supported change and two questions. Eval: 3 pass. 549 tests. Branch `feat/p2-06-coach-a2a` (on top of P2-05's branch),
   not pushed.
 
+- **P2-03 to P2-06 merged into `main`** (11 Oct) by local merges the developer asked for, one merge commit
+  per story. `main` is not pushed. `docs/context/system-review.md` reviews the whole system at that point.
+- **P2-07 Mission Control with AG-UI** (11 Oct, **in progress: the page has not been looked at by a person**):
+  the Worker records a `RunEvent` when a run and each step starts and finishes (`RunEventLog` port,
+  `DaprRunEventLog`, key `events:<run_id>`); the API streams them at `GET /runs/{run_id}/events` as AG-UI
+  events over SSE (official `ag-ui-protocol`), reading the log once a second; new app `apps/web` (React +
+  Vite + TypeScript, `make web`, port 5173) shows a run graph, a live timeline with trace links and the
+  result. New settings `EVENTS_POLL_SECONDS`, `API_URL`, `VITE_TRACE_URL`; new CI job and Dependabot entry
+  for the web app; ADR-0013. Verified live: the stream delivered 20 events of one run as they happened,
+  also through the web app's dev server. 599 Python tests, 22 web tests. Branch
+  `feat/p2-07-mission-control`, not pushed.
+
 ## Next (stories in `docs/backlog.md`; run `/next`)
 
-1. P2-07 Mission Control with AG-UI.
+1. P2-07: open http://localhost:5173, watch one run, click a trace link; tick the last criterion.
 2. P2-08 Human approval and DOCX.
 
 ## Open questions
@@ -140,6 +152,13 @@
 
 ## Known issues
 
+- Mission Control has no sign-in and runs only on Vite's dev server; anyone who can reach the API and knows
+  a run ID can watch the run and open any number of streams. The page's step list and result shape are hand
+  copies of the Python side. The trace link assumes the Aspire Dashboard's address format (not confirmed).
+- While a page watches a run, the API reads the state store once or twice a second; the sidecar's spans for
+  those reads still appear in the dashboard. Event logs are never deleted.
+- The web app is a second ecosystem (Node.js 22, `apps/web/package-lock.json`, `make web-check`); it is not
+  part of `make check`, only of CI.
 - A run needs four services now (`make api`, `make worker`, `make mcp`, `make coach`). Without the Coach a
   run still succeeds with `"interview": null`; only a warning in the Worker's log says so.
 - The Coach has no sign-in and listens on `127.0.0.1`. Its questions are generic: about a requirement's
@@ -197,6 +216,6 @@
 - Run state writes have no concurrency check (no ETag): two deliveries of the same run, or a publish that timed
   out after the broker accepted it, can leave the last writer's status. Acceptable for Phase 1.
 - The API still drops its own INFO log lines (uvicorn sets up only its loggers); the Worker prints them now.
-- No workflow step emits an AG-UI event yet (P2-07); each has a `step <name>` span. Only traces are exported: no metrics or logs in Aspire yet.
+- Only traces are exported: no metrics or logs in Aspire yet.
 - The Dapr sidecars' spans do not carry `run_id`; find a run by the services' spans (runbook).
 - The model call's HTTP request has no span of its own (`httpx2` is not instrumented); the `chat` span covers it.
