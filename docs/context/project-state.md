@@ -2,9 +2,9 @@
 
 > Living file. Update it at the end of every task (`/update-state`). AI assistants read it first.
 
-**Last updated:** 2026-10-11
+**Last updated:** 2026-10-12
 **Current phase:** Phase 2 — Agents, locally (started early, 5 Oct)
-**Next milestone:** P2-07 closes once the page has been looked at in a browser; then human approval and DOCX (P2-08).
+**Next milestone:** approve or reject each change, and get the result as a DOCX file (P2-08).
 
 ## Done
 
@@ -110,7 +110,7 @@
 
 - **P2-03 to P2-06 merged into `main`** (11 Oct) by local merges the developer asked for, one merge commit
   per story. `main` is not pushed. `docs/context/system-review.md` reviews the whole system at that point.
-- **P2-07 Mission Control with AG-UI** (11 Oct, **in progress: the page has not been looked at by a person**):
+- **P2-07 Mission Control with AG-UI** (12 Oct):
   the Worker records a `RunEvent` when a run and each step starts and finishes (`RunEventLog` port,
   `DaprRunEventLog`, key `events:<run_id>`); the API streams them at `GET /runs/{run_id}/events` as AG-UI
   events over SSE (official `ag-ui-protocol`), reading the log once a second; new app `apps/web` (React +
@@ -118,12 +118,14 @@
   result. New settings `EVENTS_POLL_SECONDS`, `API_URL`, `VITE_TRACE_URL`; new CI job and Dependabot entry
   for the web app; ADR-0013. Verified live: the stream delivered 20 events of one run as they happened,
   also through the web app's dev server. 599 Python tests, 22 web tests. Branch
-  `feat/p2-07-mission-control`, not pushed.
+  `feat/p2-07-mission-control`, not pushed. On 12 Oct the page was driven through a real run in a
+  headless browser: steps in order, 20 timeline entries, the result, a late page that replayed the run, and
+  a trace link that opened the trace in the Aspire Dashboard.
 
 ## Next (stories in `docs/backlog.md`; run `/next`)
 
-1. P2-07: open http://localhost:5173, watch one run, click a trace link; tick the last criterion.
-2. P2-08 Human approval and DOCX.
+1. P2-08 Human approval and DOCX.
+2. Phase 3 (run `/refine-phase 3`).
 
 ## Open questions
 
@@ -154,7 +156,7 @@
 
 - Mission Control has no sign-in and runs only on Vite's dev server; anyone who can reach the API and knows
   a run ID can watch the run and open any number of streams. The page's step list and result shape are hand
-  copies of the Python side. The trace link assumes the Aspire Dashboard's address format (not confirmed).
+  copies of the Python side. The trace link assumes the Aspire Dashboard's address format (works locally).
 - While a page watches a run, the API reads the state store once or twice a second; the sidecar's spans for
   those reads still appear in the dashboard. Event logs are never deleted.
 - The web app is a second ecosystem (Node.js 22, `apps/web/package-lock.json`, `make web-check`); it is not
