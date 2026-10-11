@@ -7,6 +7,7 @@ from careercrew_telemetry.run_scope import (
     COACH_ANSWERED_ATTRIBUTE,
     RUN_ID_ATTRIBUTE,
     SAFETY_FLAGGED_ATTRIBUTE,
+    current_trace_id,
     run_scope,
 )
 from careercrew_telemetry.setup import Telemetry, setup_telemetry
@@ -19,6 +20,7 @@ __all__ = [
     "Telemetry",
     "Tracer",
     "chat_span",
+    "current_trace_id",
     "embeddings_span",
     "record_token_usage",
     "run_scope",

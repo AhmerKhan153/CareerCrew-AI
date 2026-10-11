@@ -44,3 +44,9 @@ class RunIdSpanProcessor(SpanProcessor):
         run_id = context.get_value(_RUN_ID_KEY, parent_context)
         if isinstance(run_id, str):
             span.set_attribute(RUN_ID_ATTRIBUTE, run_id)
+
+
+def current_trace_id() -> str | None:
+    """The ID of the trace the caller is in, as 32 hex characters; None outside any span."""
+    span_context = trace.get_current_span().get_span_context()
+    return format(span_context.trace_id, "032x") if span_context.is_valid else None
