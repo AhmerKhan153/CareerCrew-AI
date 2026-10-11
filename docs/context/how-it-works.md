@@ -175,7 +175,7 @@ flowchart LR
     agent -- JobRequirements --> profile["profile<br/>(placeholder)"]
     profile -- ResumeProfile --> match["match<br/>(placeholder)"]
     match -- MatchReport --> tailor["tailor<br/>(placeholder)"]
-    tailor -- TailorDraft --> critic["critic<br/>(placeholder)"]
+    tailor -- TailoredResume --> critic["critic<br/>(placeholder)"]
     critic -- "rejected, round < 3" --> tailor
     critic -- "approved, or round 3" --> approve["approve<br/>(placeholder)"]
     approve --> result([result])

@@ -8,7 +8,7 @@ from enum import StrEnum
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class _Contract(BaseModel):
@@ -143,20 +143,72 @@ class MatchReport(_Contract):
     )
 
 
-class TailorDraft(_Contract):
-    """What the Tailor step returns each round. Placeholder shape until P2-05."""
+class LineChange(_Contract):
+    """One resume line as the Tailor rewrote it, and why. Model output: untrusted text."""
+
+    n: int = Field(ge=0, description="The position of the line that is replaced, from 0.")
+    text: str = Field(
+        min_length=1,
+        max_length=500,
+        pattern=r"^[^\r\n]+$",
+        description="The line's new wording; one line.",
+    )
+    reason: str = Field(min_length=1, max_length=300, description="Why the line was changed.")
+
+
+class ChangeLog(_Contract):
+    """Every change of one draft. A line that is not listed stays as the resume has it."""
+
+    changes: list[LineChange] = Field(default_factory=list, max_length=40)
+
+    @model_validator(mode="after")
+    def _one_change_per_line(self) -> "ChangeLog":
+        _require_distinct_lines([change.n for change in self.changes])
+        return self
+
+
+class TailoredResume(_Contract):
+    """What the Tailor step returns each round: the stored resume plus its change log.
+
+    Only rewritten lines travel, as new text. The resume's own lines stay in the resume store
+    under `resume_id` (ADR-0009).
+    """
 
     schema_version: Literal["1"] = "1"
     run_id: str
+    resume_id: str = Field(min_length=1, description="The resume the changes apply to.")
     round: int = Field(ge=1, description="1 for the first draft; +1 after each rejection.")
-    text: str = Field(default="", description="The tailored resume; model output.")
+    change_log: ChangeLog = Field(default_factory=ChangeLog)
+
+
+class LineVerdict(_Contract):
+    """What the Critic says about one changed line."""
+
+    n: int = Field(ge=0, description="The position of the changed line.")
+    supported: bool = Field(description="Whether the original line supports the new wording.")
+    reason: str = Field(default="", max_length=300, description="Model output; untrusted text.")
 
 
 class CriticVerdict(_Contract):
-    """What the Critic step returns for one draft. Placeholder shape until P2-05."""
+    """What the Critic step returns for one draft: a verdict for each changed line.
 
-    schema_version: Literal["1"] = "1"
+    `approved` is the step's own conclusion, never the model's: no verdict is unsupported.
+    """
+
+    schema_version: Literal["2"] = "2"
     run_id: str
+    resume_id: str = Field(min_length=1, description="The resume the draft applies to.")
     round: int = Field(ge=1, description="The round of the draft that was judged.")
     approved: bool
-    rejected_lines: list[str] = Field(default_factory=list)
+    verdicts: list[LineVerdict] = Field(default_factory=list, max_length=40)
+
+    @model_validator(mode="after")
+    def _one_verdict_per_line(self) -> "CriticVerdict":
+        _require_distinct_lines([verdict.n for verdict in self.verdicts])
+        return self
+
+
+def _require_distinct_lines(numbers: list[int]) -> None:
+    """Two entries for one line would leave open which of them counts."""
+    if len(set(numbers)) != len(numbers):
+        raise ValueError("A line is listed more than once")

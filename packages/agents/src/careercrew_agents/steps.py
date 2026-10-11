@@ -24,7 +24,7 @@ from careercrew_contracts import (
     ResumeProfile,
     RunRequest,
     SafetyVerdict,
-    TailorDraft,
+    TailoredResume,
 )
 from careercrew_ports import SafetyCheck
 from careercrew_telemetry import SAFETY_FLAGGED_ATTRIBUTE, Span, Telemetry, Tracer
@@ -146,14 +146,22 @@ class TailorStep(_Step):
     STEP_ID = "tailor"
 
     @handler
-    async def first_draft(self, report: MatchReport, ctx: WorkflowContext[TailorDraft]) -> None:
+    async def first_draft(self, report: MatchReport, ctx: WorkflowContext[TailoredResume]) -> None:
         with self._span():
-            await ctx.send_message(TailorDraft(run_id=report.run_id, round=1))
+            await ctx.send_message(
+                TailoredResume(run_id=report.run_id, resume_id=report.resume_id, round=1)
+            )
 
     @handler
-    async def next_draft(self, verdict: CriticVerdict, ctx: WorkflowContext[TailorDraft]) -> None:
+    async def next_draft(
+        self, verdict: CriticVerdict, ctx: WorkflowContext[TailoredResume]
+    ) -> None:
         with self._span():
-            await ctx.send_message(TailorDraft(run_id=verdict.run_id, round=verdict.round + 1))
+            await ctx.send_message(
+                TailoredResume(
+                    run_id=verdict.run_id, resume_id=verdict.resume_id, round=verdict.round + 1
+                )
+            )
 
 
 class CriticStep(_Step):
@@ -166,11 +174,16 @@ class CriticStep(_Step):
         self._approve_from_round = approve_from_round
 
     @handler
-    async def review(self, draft: TailorDraft, ctx: WorkflowContext[CriticVerdict]) -> None:
+    async def review(self, draft: TailoredResume, ctx: WorkflowContext[CriticVerdict]) -> None:
         with self._span():
             approved = draft.round >= self._approve_from_round
             await ctx.send_message(
-                CriticVerdict(run_id=draft.run_id, round=draft.round, approved=approved)
+                CriticVerdict(
+                    run_id=draft.run_id,
+                    resume_id=draft.resume_id,
+                    round=draft.round,
+                    approved=approved,
+                )
             )
 
 

@@ -25,7 +25,7 @@ from careercrew_contracts import (
     ResumeProfile,
     RunRequest,
     SafetyVerdict,
-    TailorDraft,
+    TailoredResume,
 )
 from careercrew_ports import CheckpointStoreError
 
@@ -41,7 +41,7 @@ CHECKPOINT_CONTRACTS: tuple[type[BaseModel], ...] = (
     JobRequirements,
     ResumeProfile,
     MatchReport,
-    TailorDraft,
+    TailoredResume,
     CriticVerdict,
 )
 

@@ -9,7 +9,7 @@ import httpx
 import pytest
 from agent_framework import WorkflowCheckpoint, WorkflowCheckpointException, WorkflowMessage
 
-from careercrew_contracts import RunRequest, TailorDraft
+from careercrew_contracts import RunRequest, TailoredResume
 from careercrew_dapr.checkpoints import DaprCheckpointStorage
 from careercrew_ports import CheckpointStoreError
 
@@ -67,7 +67,10 @@ def _with_storage[T](
         async with httpx.AsyncClient(transport=transport, base_url="http://dapr.test") as client:
             return await use(
                 DaprCheckpointStorage(
-                    client, store="statestore", run_id=run_id, contracts=[RunRequest, TailorDraft]
+                    client,
+                    store="statestore",
+                    run_id=run_id,
+                    contracts=[RunRequest, TailoredResume],
                 )
             )
 

@@ -21,6 +21,7 @@ from careercrew_agents import (
     run_tailoring,
 )
 from careercrew_contracts import (
+    CriticVerdict,
     Importance,
     JobRequirement,
     JobRequirements,
@@ -196,6 +197,22 @@ def test_a_rejected_draft_goes_back_to_the_tailor() -> None:
         "step critic",
         "step approve",
     ]
+
+
+def test_the_resume_id_and_the_round_travel_through_the_tailor_critic_loop() -> None:
+    # Start, Reader, Profile, Match, then Tailor and Critic twice: the eighth is the Critic's.
+    checkpoints = KilledAfter(saves=8)
+    steps = _steps(FakeModel(), critic=CriticStep(approve_from_round=3))
+
+    with pytest.raises(WorkerKilled):
+        asyncio.run(run_tailoring(RUN, steps, checkpoints))
+
+    latest = asyncio.run(checkpoints.get_latest(workflow_name=WORKFLOW_NAME))
+    assert latest is not None
+    (message,) = latest.messages["critic"]
+    assert message.data == CriticVerdict(
+        run_id=RUN.run_id, resume_id="resume-1", round=2, approved=False
+    )
 
 
 def test_the_loop_stops_after_the_last_round_even_without_approval() -> None:

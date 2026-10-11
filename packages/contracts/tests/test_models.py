@@ -2,11 +2,14 @@ import pytest
 from pydantic import ValidationError
 
 from careercrew_contracts import (
+    ChangeLog,
     CriticVerdict,
     Importance,
     JobRequirement,
     JobRequirements,
+    LineChange,
     LineEvidence,
+    LineVerdict,
     MatchReport,
     RequirementMatch,
     ResumeLine,
@@ -17,7 +20,7 @@ from careercrew_contracts import (
     RunState,
     RunStatus,
     SafetyVerdict,
-    TailorDraft,
+    TailoredResume,
 )
 
 POSTING = "We are hiring a Cloud AI Engineer with Azure and Python experience."
@@ -89,14 +92,70 @@ def test_run_state_rejects_unknown_fields() -> None:
         RunState(run_id="abc", status=RunStatus.FAILED, surprise="x")  # type: ignore[call-arg]
 
 
-def test_workflow_step_messages_carry_the_run_id_and_version() -> None:
-    draft = TailorDraft(run_id="abc", round=1)
-    verdict = CriticVerdict(run_id="abc", round=1, approved=True)
+def test_a_tailored_resume_is_a_resume_id_and_a_log_of_changed_lines() -> None:
+    change = LineChange(n=2, text="Ran PostgreSQL migrations", reason="The posting says so")
+    draft = TailoredResume(
+        run_id="abc", resume_id="9f2c", round=1, change_log=ChangeLog(changes=[change])
+    )
 
-    for message in (draft, verdict):
-        assert message.schema_version == "1"
-        assert message.run_id == "abc"
-    assert (draft.text, verdict.rejected_lines) == ("", [])
+    assert (draft.schema_version, draft.run_id, draft.resume_id, draft.round) == (
+        "1",
+        "abc",
+        "9f2c",
+        1,
+    )
+    assert draft.change_log.changes == [change]
+    assert TailoredResume(run_id="abc", resume_id="9f2c", round=1).change_log.changes == []
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"n": -1, "text": "x", "reason": "y"},
+        {"n": 0, "text": "", "reason": "y"},
+        {"n": 0, "text": "x", "reason": ""},
+        {"n": 0, "text": "x" * 501, "reason": "y"},
+        {"n": 0, "text": "x", "reason": "y" * 301},
+        {"n": 0, "text": "x", "reason": "y", "original": "the resume's own words"},
+        {"n": 0, "text": "one line\nand a second", "reason": "y"},
+    ],
+)
+def test_a_line_change_is_short_names_a_line_and_carries_no_original_text(
+    fields: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError):
+        LineChange.model_validate(fields)
+
+
+def test_a_change_log_cannot_be_flooded() -> None:
+    change = LineChange(n=0, text="x", reason="y")
+
+    with pytest.raises(ValidationError):
+        ChangeLog(changes=[change] * 41)
+
+
+def test_a_critic_verdict_judges_each_changed_line() -> None:
+    verdicts = [
+        LineVerdict(n=2, supported=True),
+        LineVerdict(n=4, supported=False, reason="The resume names no team size"),
+    ]
+    verdict = CriticVerdict(
+        run_id="abc", resume_id="9f2c", round=2, approved=False, verdicts=verdicts
+    )
+
+    assert (verdict.schema_version, verdict.run_id, verdict.resume_id) == ("2", "abc", "9f2c")
+    assert [item.n for item in verdict.verdicts if not item.supported] == [4]
+    assert verdicts[0].reason == ""
+    with pytest.raises(ValidationError):
+        CriticVerdict.model_validate(
+            {
+                "run_id": "abc",
+                "resume_id": "9f2c",
+                "round": 1,
+                "approved": False,
+                "rejected_lines": ["x"],
+            }
+        )
 
 
 def test_a_match_report_sorts_requirements_into_met_with_evidence_and_gaps() -> None:
@@ -143,9 +202,9 @@ def test_a_resume_profile_points_at_the_stored_resume_and_carries_no_lines() -> 
 @pytest.mark.parametrize("round_number", [0, -1])
 def test_tailoring_rounds_start_at_one(round_number: int) -> None:
     with pytest.raises(ValidationError):
-        TailorDraft(run_id="abc", round=round_number)
+        TailoredResume(run_id="abc", resume_id="9f2c", round=round_number)
     with pytest.raises(ValidationError):
-        CriticVerdict(run_id="abc", round=round_number, approved=False)
+        CriticVerdict(run_id="abc", resume_id="9f2c", round=round_number, approved=False)
 
 
 def test_a_safety_verdict_is_a_flag_with_an_optional_short_label() -> None:
@@ -170,3 +229,19 @@ def test_a_resume_line_needs_a_position_from_zero_and_some_text(fields: dict[str
 def test_a_resume_line_match_is_a_line_with_its_score() -> None:
     match = ResumeLineMatch(line=ResumeLine(n=0, text="Jane Doe"), score=0.55)
     assert (match.line.n, match.score) == (0, 0.55)
+
+
+def test_a_line_is_changed_or_judged_once_only() -> None:
+    change = LineChange(n=3, text="x", reason="y")
+    other = LineChange(n=3, text="z", reason="y")
+
+    with pytest.raises(ValidationError, match="more than once"):
+        ChangeLog(changes=[change, other])
+    with pytest.raises(ValidationError, match="more than once"):
+        CriticVerdict(
+            run_id="abc",
+            resume_id="9f2c",
+            round=1,
+            approved=False,
+            verdicts=[LineVerdict(n=3, supported=True), LineVerdict(n=3, supported=False)],
+        )
