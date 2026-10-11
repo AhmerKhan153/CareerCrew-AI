@@ -34,6 +34,8 @@ class Settings:
     mcp_url: str
     mcp_timeout_seconds: float
     match_min_score: float
+    coach_url: str
+    coach_timeout_seconds: float
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
@@ -68,6 +70,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         # One tool call; the first one after a chat model was in use waits for a model swap.
         mcp_timeout_seconds=_seconds("MCP_TIMEOUT_SECONDS", source, "60"),
         match_min_score=_score(source.get("MATCH_MIN_SCORE", DEFAULT_MATCH_MIN_SCORE)),
+        # The Interview Coach's address; its Agent Card says where the messages go.
+        coach_url=source.get("COACH_URL", "http://127.0.0.1:8003").rstrip("/"),
+        # One call covers a model call for each gap.
+        coach_timeout_seconds=_seconds("COACH_TIMEOUT_SECONDS", source, "300"),
     )
 
 

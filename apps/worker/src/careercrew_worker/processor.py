@@ -16,6 +16,7 @@ from careercrew_agents import (
 from careercrew_contracts import RunRequest, RunState, RunStatus
 from careercrew_ports import (
     ChatModelError,
+    Coach,
     DocumentReadError,
     EmbeddingError,
     FileStoreError,
@@ -52,6 +53,7 @@ async def process_run(
     matcher: Matcher,
     tailor: Tailor,
     critic: Critic,
+    coach: Coach,
     run_states: RunStateStore,
     checkpoints: CheckpointStorage | None = None,
     tracer: Tracer | None = None,
@@ -73,7 +75,7 @@ async def process_run(
         return
 
     await run_states.save(RunState(run_id=run_id, status=RunStatus.RUNNING))
-    steps = default_steps(safety, reader, profiler, matcher, tailor, critic, tracer)
+    steps = default_steps(safety, reader, profiler, matcher, tailor, critic, coach, tracer)
     try:
         result = await run_tailoring(request, steps, checkpoints or in_memory_checkpoints())
     except _RUN_FAILURES as exc:

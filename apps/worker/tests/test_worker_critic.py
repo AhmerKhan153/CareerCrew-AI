@@ -8,8 +8,7 @@ import httpx2
 
 from careercrew_agents import CriticAgent, CriticPrompt, ModelInfo
 from careercrew_contracts import LineChange, LineVerdict
-from careercrew_models import open_model_client
-from careercrew_worker.model import agent_chat_client
+from careercrew_models import agent_chat_client, open_model_client
 
 FIXTURES = Path(__file__).parent / "fixtures"
 RECORDED = json.loads((FIXTURES / "critic_completion.json").read_text(encoding="utf-8"))
