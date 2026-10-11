@@ -32,6 +32,7 @@ package = false
 
 [tool.uv.workspace]
 members = ["packages/*", "apps/*"]
+exclude = ["apps/web"]   # the web app is JavaScript, not a Python package
 
 [tool.uv.sources]
 careercrew-agents = { workspace = true }
