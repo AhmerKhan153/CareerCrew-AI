@@ -133,7 +133,7 @@ whole trace visible.
 - **Refs:** ADR-0010; ADR-0009
 
 ### P2-05 · Tailor and Critic loop
-- **Status:** todo
+- **Status:** in-progress
 - **Story:** As a user, I get a tailored resume with no invented claims.
 - **Acceptance criteria:**
   - [ ] Tailor returns `TailoredResume` + `ChangeLog`; prompts live in files
