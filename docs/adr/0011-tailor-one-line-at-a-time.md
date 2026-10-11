@@ -1,4 +1,4 @@
-# ADR-0011: The Tailor rewords one line per call, and rewritten lines travel between steps
+# ADR-0011: Tailor and Critic work one line per call, and rewritten lines travel between steps
 
 - **Status:** Accepted
 - **Date:** 2026-10-11
@@ -14,7 +14,22 @@ model family that judges each changed line using `get_resume_line`. Five facts s
 - The same probe reworded "Python, Docker, Kubernetes, Azure" for the requirement "Python" as "Python",
   dropping three skills, and turned "Built and maintained REST APIs" into "Designed RESTful web services".
 - `phi4-mini`, asked to call `get_resume_line`, sent the tool's schema as its arguments.
-- `agent-framework-core` 1.20 cannot connect its MCP tool class to a server on `mcp` 2.3.
+- `phi4-mini` as the Critic, each case asked three times with fixed seeds. A first prompt ("is everything
+  stated in the original?") refused every fake claim but accepted only 3 of 12 honest rewordings, so it
+  proved nothing. The prompt in use asks for a new or missing fact, named word for word. With it:
+
+  | Cases | Right |
+  | --- | --- |
+  | Planted claims, inflated verbs, lost facts, a hijack (some are examples in the prompt) | 24 of 24 refused |
+  | Wrong rewrites that are not examples in the prompt | 15 of 15 refused |
+  | Honest rewordings that use the prompt's own example pairs | 9 of 12 accepted |
+  | Honest rewordings that are not examples in the prompt | 9 of 12 accepted |
+
+- Ending the same prompt with "Does the rewritten line contain a new fact?" made the model name the planted
+  fact and still answer `supported: true`: 8 of 24 and 6 of 15 refused. The reminder therefore keeps the
+  question "Does the original line support everything the rewritten line claims?".
+- The same question, asked twice at temperature 0, got two different answers from `phi4-mini` until a seed
+  was sent.
 
 ## Decision
 
@@ -36,11 +51,20 @@ model family that judges each changed line using `get_resume_line`. Five facts s
 6. **Later rounds retry only rejected lines.** Changes the Critic supported are kept as they are; a rejected
    line is sent again with the refused wording and the Critic's reason; a change with no verdict, or one the
    model does not improve, is dropped, so the resume's own line stands.
-7. **The Reader and the Tailor share one construction, and the Critic will too** (`StructuredAgent`): no
-   tools, a fixed answer shape, one retry, a `chat` span per call, untrusted text inside a tag it cannot
-   close.
-8. **The Critic will not call the tool itself.** Code fetches the original line through `get_resume_line`
-   and the Critic model judges the pair (decided with the developer; built with the Critic).
+7. **Reader, Tailor and Critic share one construction** (`StructuredAgent`): no tools, a fixed answer shape,
+   one retry, a `chat` span per call, untrusted text inside a tag it cannot close, temperature 0 and a
+   seed that is fixed for the first attempt and one higher for the retry (the same seed would only repeat
+   the answer).
+8. **The Critic does not call the tool itself.** `ResumeCritic` fetches each original line through
+   `get_resume_line` and `CriticAgent` (`MODEL_CRITIC`, another model family than the Tailor's) judges the
+   pair, one model call per changed line. A change to a line the resume does not have is refused without a
+   model call.
+9. **The Critic looks for a new or missing fact, not for "support".** It must name the fact before it says
+   yes or no (`CriticOutput`: reason first). Whether a draft is approved is counted from the verdicts in
+   code; the model is never asked. An answer that fits no shape after the retry fails the run; it is not
+   turned into a refusal.
+10. **The Worker refuses to start when `MODEL_CRITIC` names the Tailor's model.** A model family cannot be
+    read from a name, but the same model can be ruled out.
 
 ## Alternatives considered
 
@@ -64,6 +88,17 @@ model family that judges each changed line using `get_resume_line`. Five facts s
   refusing it is the Critic's job.
 - Cost: a line is skipped only when it contains the requirement word for word. "PostgreSQL" does not excuse
   "Postgres": such a line is still sent, and the model usually returns it nearly unchanged.
+- Good: every planted claim in `evals/test_critic.py` is refused (a team size, an extra tool with years, a
+  higher degree, a certificate, a bigger number), and so are an inflated verb, a rewrite that drops skills
+  and a rewrite that tells the reviewer to approve it.
+- Cost: the Critic errs on the strict side: it refuses about one honest rewording in four. "Database
+  migrations" for "schema migrations" is refused every time with a reason that does not hold, and a
+  reordered list of skills because the order changed. A wrong refusal costs a rewording, not the truth, but
+  it thins the result; the eval keeps both cases as expected failures.
+- Cost: the Critic's quality depends heavily on wording: two small changes to its prompt made it refuse every
+  honest rewording, and one change to the reminder made it approve most fake claims. Any change to
+  `critic.v1` or its reminder needs the eval run both ways.
+- Cost: with a fixed seed the same input gets the same wrong answer; asking again does not help.
 - Cost: lines that are evidence for nothing are never reworded, so a poor match report means a thin draft.
 - Cost: the requirement is an instruction by design: the model is told to put its words into the line. A
   requirement such as "CKA certified, 10 years" is thereby invited into the line; only the prompt's "never
