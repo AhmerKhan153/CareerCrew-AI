@@ -70,14 +70,14 @@ printf '{"operation":"create","metadata":{"blobName":"resumes/sample_resume.docx
 make worker     # Worker on http://localhost:8001 with its own Dapr sidecar (needs `make up` and `make models`)
 
 curl http://localhost:8000/runs/<run_id>
-# 200 {"schema_version":"1","run_id":"...","status":"succeeded","result":"Cloud AI Engineer ...","error":null}
+# 200 {"schema_version":"1","run_id":"...","status":"succeeded","result":"{...the tailored resume...}","error":null}
 ```
 
 The Worker's sidecar subscribes to the `runs` topic and delivers each run to the Worker over HTTP. The Worker
 runs it as an Agent Framework workflow: Reader → Profile → Match → Tailor ⇄ Critic → Approve. For now the
-Reader, Profile and Match do real work; the other steps are stubs that later stories fill in. The Reader first asks a safety
+first five steps do real work; Approve still asks nobody (P2-08). The Reader first asks a safety
 model (Llama Guard) whether the posting carries hidden instructions, then a model with **no tools** lists the
-role title and requirements as `JobRequirements`. That list, as JSON, is the run's `result` for now. A flagged
+role title and requirements as `JobRequirements`. A flagged
 posting is still read (the Worker logs a warning); see ADR-0008 for why. The Worker saves `queued` → `running` → `succeeded` or `failed` in the Dapr `statestore`
 (Redis locally). `GET /runs/{run_id}` on the API reads that state; an unknown run returns 404.
 
@@ -95,14 +95,25 @@ is a measure of subject, not of truth: "Fluent in English and Urdu" scores 0.68 
 The Critic will read the lines themselves (P2-05). The report is not shown yet; the Worker logs
 `the resume supports <n> of <m> requirements`.
 
+The Tailor rewords the evidence lines in the posting's words, one line per model call, and gives a reason
+for each change. The Critic, a model of another family (`MODEL_CRITIC`), then compares every changed line with
+the resume's own line, which the step fetches through `get_resume_line`, and refuses a rewording that adds or
+loses a fact. Refused lines go back to the Tailor with the reason, for at most three rounds; what is still
+refused then is left out, so the resume's own line stands. The run's `result` is the tailored resume as JSON:
+the resume's ID and a change log (line number, new wording, reason) of the changes the Critic supported.
+Neither agent has tools. See ADR-0011 for what was measured: the Critic refused every planted claim in the
+eval, and wrongly refuses about one honest rewording in four.
+
 After every step the workflow saves a checkpoint in the same `statestore` (ADR-0007). Stop the Worker in the
 middle of a run and start it again: the run is delivered again and continues after the last finished step
 (the Worker logs `resuming from the checkpoint after <step>`).
 
-- The models are chosen by `MODEL_BASE_URL`, `MODEL_READER`, `MODEL_SAFETY` and `MODEL_EMBEDDING`; any
+- The models are chosen by `MODEL_BASE_URL`, `MODEL_READER`, `MODEL_SAFETY`, `MODEL_EMBEDDING`,
+  `MODEL_TAILOR` and `MODEL_CRITIC` (which must not be the Tailor's model); any
   OpenAI-compatible server works. `make models` pulls them and builds `careercrew-guard` from `models/careercrew-guard.Modelfile`
   (about 5 GB more; 8 GB of memory is the minimum, and Ollama keeps one model loaded at a time).
-- A run takes about a minute on a CPU. `make worker` sets `MODEL_REASONING_EFFORT=none` so `qwen3:4b` answers
+- A run takes three to four minutes on a CPU (measured: 213 seconds with two rounds): one model call per
+  line for the Tailor and for the Critic, and Ollama swaps models between them. `make worker` sets `MODEL_REASONING_EFFORT=none` so `qwen3:4b` answers
   without minutes of "thinking"; `MODEL_TIMEOUT_SECONDS` (300) limits one call.
 - Start the Worker once before posting the first run: RabbitMQ creates the queue when the Worker first
   subscribes, and drops anything published before that. Afterwards the queue keeps runs while the Worker is down.
@@ -110,7 +121,7 @@ middle of a run and start it again: the run is delivered again and continues aft
   a run's state it answers `RETRY` and Dapr delivers the run again (`components/local/resiliency.yaml`).
 - The Worker reads the database address from the Dapr `secrets` store (the secret `documentdb-uri`, in
   `secrets/local.json` locally) when the first run needs it. Only DOCX resumes can be read for now.
-- `make eval` runs the Reader, safety, Profile and Match evals against the live models and the local
+- `make eval` runs the Reader, safety, Profile, Match, Tailor and Critic evals against the live models and the local
   DocumentDB (minutes; not part of `make check`). The Profile eval needs `DOCUMENTDB_URI` exported (see
   `.env.example`); the Match eval needs `make mcp` running and the sample resume stored by one run.
 
