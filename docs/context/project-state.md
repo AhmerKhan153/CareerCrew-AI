@@ -4,7 +4,7 @@
 
 **Last updated:** 2026-10-11
 **Current phase:** Phase 2 — Agents, locally (started early, 5 Oct)
-**Next milestone:** a tailored resume with no invented claims: the Tailor and Critic loop (P2-05).
+**Next milestone:** interview questions from the gaps, over A2A (P2-06).
 
 ## Done
 
@@ -85,10 +85,22 @@
   Inspector. One tool call takes 13 ms (`get_resume_line`) to 40 ms (`search_resume`). 391 tests; eval: 14 pass, 1 expected
   failure. Branch `feat/p2-04-mcp-server` (on top of P2-03's branch), not pushed.
 
+- **P2-05 Tailor and Critic loop** (11 Oct): the Tailor (`qwen3:4b`) rewords the lines the Match step named
+  as evidence, one model call per line; the Critic (`phi4-mini`, another family) compares each changed line
+  with the resume's own, which the step fetches through `get_resume_line`. Refused lines go back with the
+  reason for at most three rounds; what is still refused is left out. The run's `result` is now the tailored
+  resume (`TailoredResume` with a `ChangeLog`), no longer the Reader's list. Reader, Tailor and Critic share
+  `StructuredAgent` (no tools, fixed answer shape, a seed). New contracts `LineChange`, `ChangeLog`,
+  `TailoredResume` (replaces `TailorDraft`), `LineVerdict`; `CriticVerdict` is `schema_version` 2. New settings
+  `MODEL_TAILOR`, `MODEL_CRITIC` (the same model for both is refused at start). ADR-0011.
+  Verified live: a run took 213 s, ended in round 2 with two supported changes. Evals: Tailor 8 pass,
+  1 expected failure; Critic 20 pass, 2 expected failures. 488 tests. Branch `feat/p2-05-tailor-critic` (on top of
+  P2-04's branch), not pushed.
+
 ## Next (stories in `docs/backlog.md`; run `/next`)
 
-1. P2-05 Tailor and Critic loop.
-2. P2-06 Interview Coach over A2A.
+1. P2-06 Interview Coach over A2A.
+2. P2-07 Mission Control with AG-UI.
 
 ## Open questions
 
@@ -117,6 +129,15 @@
 
 ## Known issues
 
+- The Critic errs on the strict side: it wrongly refuses about one honest rewording in four (ADR-0011), so
+  results can be thin. It refused every fake claim in the eval. Its quality is fragile to prompt wording.
+- The Tailor sometimes makes work sound bigger ("built" becomes "designed"); the Critic is what stops it.
+- A run takes three to four minutes on a CPU: one model call per line and per changed line, each round,
+  and Ollama swaps between the Tailor's and the Critic's model. The Critic judges every change again each
+  round, also those it already supported.
+- Reworded resume lines are in checkpoints, which are never deleted (ADR-0011 amends ADR-0009).
+- A model answer that fits no shape after one retry fails the whole run, also in the middle of a review.
+- The unsupported requirements (gaps) are in the match report only; nothing uses them until P2-06.
 - A run needs three services now (`make api`, `make worker`, `make mcp`). With the MCP server down the run
   fails at Match, about a minute in, with `Could not reach the resume tools: ConnectError`.
 - "Met" in the match report means a resume line on the same subject exists, not that the claim holds:
@@ -124,7 +145,7 @@
   `MATCH_MIN_SCORE` is tied to `nomic-embed-text`; another model needs `evals/test_match.py` run again.
 - The MCP server has no sign-in. It answers only to this machine's names (plus `MCP_ALLOWED_HOSTS`) and
   refuses other sites' pages; a page served from `localhost` can still call it. Sign-in is Phase 3.
-- The match report is not shown to the user (the run's `result` is still the Reader's list); it is in the
+- The match report is not shown to the user (the run's `result` is the tailored resume); it is in the
   checkpoint and the Worker logs a count.
 - The MCP server's `execute_tool` spans carry no `run_id`; the SDK's own spans are not exported. The Worker's
   call to the MCP server has no HTTP client span (the SDK uses `httpx2`).
@@ -156,7 +177,8 @@
 - A hand-started `ollama serve` in WSL can shadow the Compose Ollama on `localhost:11434`; see the runbook.
   (Not happening as of 7 Oct.)
 - A run posted before the Worker has ever subscribed is dropped by RabbitMQ and stays `queued` (runbook).
-- Results are model output: untrusted text, even though the Reader's answer must fit a fixed shape.
+- Results are model output (reworded lines and reasons from the Tailor): untrusted text, even though every
+  answer must fit a fixed shape.
 - Run state writes have no concurrency check (no ETag): two deliveries of the same run, or a publish that timed
   out after the broker accepted it, can leave the last writer's status. Acceptable for Phase 1.
 - The API still drops its own INFO log lines (uvicorn sets up only its loggers); the Worker prints them now.

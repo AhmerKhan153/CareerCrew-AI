@@ -1,0 +1,25 @@
+{
+  "id": "chatcmpl-505",
+  "object": "chat.completion",
+  "created": 1791709765,
+  "model": "phi4-mini",
+  "system_fingerprint": "fp_ollama",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "{\"reason\": \"Added a team size of 20 engineers\", \"supported\": false}"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 421,
+    "prompt_tokens_details": {
+      "cached_tokens": 420
+    },
+    "completion_tokens": 19,
+    "total_tokens": 440
+  }
+}

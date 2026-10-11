@@ -5,16 +5,13 @@ from importlib import resources
 
 from agent_framework import CheckpointStorage
 
+from careercrew_agents.critic import Critic, CriticAgent, CriticPrompt, ResumeCritic
 from careercrew_agents.match import Matcher, ResumeMatcher
 from careercrew_agents.profile import Profiler, ResumeProfiler
-from careercrew_agents.reader import (
-    MAX_POSTING_CHARS,
-    ModelInfo,
-    Reader,
-    ReaderAgent,
-    ReaderPrompt,
-)
-from careercrew_agents.steps import MAX_ROUNDS, CriticStep, Steps, default_steps
+from careercrew_agents.reader import MAX_POSTING_CHARS, Reader, ReaderAgent, ReaderPrompt
+from careercrew_agents.steps import MAX_ROUNDS, CriticStep, Steps, default_steps, supported_only
+from careercrew_agents.structured import AgentPrompt, ModelInfo
+from careercrew_agents.tailor import ResumeTailor, Tailor, TailorAgent, TailorPrompt
 from careercrew_agents.workflow import (
     CHECKPOINT_CONTRACTS,
     WORKFLOW_NAME,
@@ -28,7 +25,11 @@ __all__ = [
     "MAX_POSTING_CHARS",
     "MAX_ROUNDS",
     "WORKFLOW_NAME",
+    "AgentPrompt",
     "CheckpointStorage",
+    "Critic",
+    "CriticAgent",
+    "CriticPrompt",
     "CriticStep",
     "Matcher",
     "ModelInfo",
@@ -36,14 +37,20 @@ __all__ = [
     "Reader",
     "ReaderAgent",
     "ReaderPrompt",
+    "ResumeCritic",
     "ResumeMatcher",
     "ResumeProfiler",
+    "ResumeTailor",
     "Steps",
+    "Tailor",
+    "TailorAgent",
+    "TailorPrompt",
     "build_workflow",
     "default_steps",
     "in_memory_checkpoints",
     "load_prompt",
     "run_tailoring",
+    "supported_only",
 ]
 
 _NAME = re.compile(r"[a-z0-9_]+")

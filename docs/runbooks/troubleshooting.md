@@ -15,6 +15,7 @@ Add an entry every time something new breaks. Format: **Symptom → Cause → Fi
 | A run's saved state | `curl http://localhost:8000/runs/<run_id>`, or `docker exec dapr_redis redis-cli hgetall run:<run_id>` |
 | Is the MCP server up | `curl http://localhost:8002/health`; its terminal prints `POST /mcp ... 200 OK` lines for each tool call |
 | What the Match step found | Worker terminal: `the resume supports <n> of <m> requirements` |
+| What the Tailor and Critic did | Worker terminal: `the Tailor changed <n> of <m> lines`, `the Critic refused <n> of <m> changes in round <r>`, `<n> of <m> changes left out` |
 | Was a resume stored | Worker terminal: `Stored resume <resume_id>: <n> lines`, or `is already stored; not reading it again` |
 | Is the Worker subscribed | Worker terminal: `app is subscribed to the following topics: [[runs]] through pubsub=jobs` |
 
@@ -147,6 +148,27 @@ To check that stored lines can be found by meaning, export `DOCUMENTDB_URI` (see
   site made. A container that reaches it as `host.docker.internal` sends that name as `Host`.
 - **Fix:** call it as `http://localhost:8002/mcp` from the same machine.
 - **Prevention:** do not open the server to a network before it has sign-in (Phase 3).
+
+### The tailored resume has few changes, or none
+
+- **Symptom:** the run succeeds but `result` has an empty or short `change_log`.
+- **Cause:** read the Worker's lines for the run. `the resume supports 0 of <m> requirements`: nothing matched,
+  so there was nothing to reword. `the Tailor changed 0 of <m> lines`: the model returned the lines unchanged.
+  `the Critic refused ...` in every round and then `changes left out`: the Critic kept refusing. It errs on the
+  strict side and wrongly refuses about one honest rewording in four (ADR-0011); a refused change is dropped,
+  so the resume's own line stands.
+- **Fix:** none needed for safety. For a fuller result, try a stronger Critic model of another family in
+  `MODEL_CRITIC`, then run `uv run pytest evals/test_critic.py` both ways: fake claims refused, honest
+  rewordings accepted.
+- **Prevention:** change `critic.v1` or its reminder only with the eval: two small wording changes made the
+  Critic refuse everything, and one made it approve most fake claims.
+
+### The Worker does not start: `MODEL_CRITIC must not be the same model as MODEL_TAILOR`
+
+- **Symptom:** `make worker` stops at start-up with this error.
+- **Cause:** by design. The Critic exists to catch the Tailor's mistakes, so it must be another model
+  (AGENTS.md §3 asks for another family; only "the same model" can be checked from a name).
+- **Fix:** set `MODEL_CRITIC` to a model of another family (`phi4-mini` locally).
 
 ### The match report calls a requirement met that the resume does not support
 

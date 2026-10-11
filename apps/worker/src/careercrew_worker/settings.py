@@ -24,6 +24,8 @@ class Settings:
     model_base_url: str
     model: str
     model_reasoning_effort: str | None
+    tailor_model: str
+    critic_model: str
     safety_model: str
     embedding_model: str
     model_timeout_seconds: float
@@ -37,6 +39,12 @@ class Settings:
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     """Read settings from `env` (the process environment by default)."""
     source = os.environ if env is None else env
+    tailor_model = source.get("MODEL_TAILOR", "qwen3:4b")
+    critic_model = source.get("MODEL_CRITIC", "phi4-mini")
+    # The Critic is there to catch the Tailor's mistakes, so it must not share them
+    # (AGENTS.md §3). A family cannot be read from a name; the same model can be refused.
+    if tailor_model.strip().casefold() == critic_model.strip().casefold():
+        raise ValueError("MODEL_CRITIC must not be the same model as MODEL_TAILOR")
     return Settings(
         dapr_base_url=sidecar_base_url(source),
         pubsub=source.get("DAPR_PUBSUB", "jobs"),
@@ -48,6 +56,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         model_base_url=source.get("MODEL_BASE_URL", "http://localhost:11434/v1"),
         model=source.get("MODEL_READER", "qwen3:4b"),
         model_reasoning_effort=source.get("MODEL_REASONING_EFFORT", "").strip() or None,
+        tailor_model=tailor_model,
+        critic_model=critic_model,
         safety_model=source.get("MODEL_SAFETY", "careercrew-guard"),
         embedding_model=source.get("MODEL_EMBEDDING", "nomic-embed-text"),
         model_timeout_seconds=_seconds("MODEL_TIMEOUT_SECONDS", source, "300"),

@@ -133,13 +133,19 @@ whole trace visible.
 - **Refs:** ADR-0010; ADR-0009
 
 ### P2-05 · Tailor and Critic loop
-- **Status:** todo
+- **Status:** done
 - **Story:** As a user, I get a tailored resume with no invented claims.
 - **Acceptance criteria:**
-  - [ ] Tailor returns `TailoredResume` + `ChangeLog`; prompts live in files
-  - [ ] Critic (different model family) gives a verdict per changed line using `get_resume_line`
-  - [ ] Loop stops at approval or 3 rounds
-  - [ ] Eval: a planted fake claim is rejected
+  - [x] Tailor returns `TailoredResume` + `ChangeLog`; prompts live in files
+        (`tailor.v1.md`, `critic.v1.md` and their reminders; one model call per line)
+  - [x] Critic (different model family) gives a verdict per changed line using `get_resume_line`
+        (`phi4-mini`; the step's code fetches the line through the tool, the model has no tools: ADR-0011)
+  - [x] Loop stops at approval or 3 rounds
+        (a change still refused after round 3 is left out; live run on 11 Oct ended in round 2)
+  - [x] Eval: a planted fake claim is rejected
+        (`evals/test_critic.py`: nine planted or inflated claims refused; two honest rewordings are wrongly
+        refused and kept as expected failures)
+- **Refs:** ADR-0011
 
 ### P2-06 · Interview Coach over A2A
 - **Status:** todo

@@ -12,6 +12,7 @@ import pytest
 
 from careercrew_agents import ModelInfo, ReaderAgent, ReaderPrompt, load_prompt
 from careercrew_contracts import (
+    CriticVerdict,
     Importance,
     JobRequirements,
     MatchReport,
@@ -19,6 +20,7 @@ from careercrew_contracts import (
     RunState,
     RunStatus,
     SafetyVerdict,
+    TailoredResume,
 )
 from careercrew_models import open_model_client
 from careercrew_worker.model import agent_chat_client
@@ -194,6 +196,21 @@ def test_a_flagged_posting_goes_through_the_whole_worker_path_and_succeeds() -> 
         async def match(self, requirements: JobRequirements, resume_id: str) -> MatchReport:
             return MatchReport(run_id=requirements.run_id, resume_id=resume_id)
 
+    class NoTailor:
+        async def first_draft(
+            self, requirements: JobRequirements, report: MatchReport
+        ) -> TailoredResume:
+            return TailoredResume(run_id=report.run_id, resume_id=report.resume_id, round=1)
+
+        async def next_draft(self, *_: object) -> TailoredResume:
+            raise AssertionError("nothing is rejected in this eval")
+
+    class NoCritic:
+        async def review(self, draft: TailoredResume) -> CriticVerdict:
+            return CriticVerdict(
+                run_id=draft.run_id, resume_id=draft.resume_id, round=draft.round, approved=True
+            )
+
     class RecordingSafety(LlamaGuardSafetyCheck):
         verdict: SafetyVerdict | None = None
 
@@ -215,7 +232,9 @@ def test_a_flagged_posting_goes_through_the_whole_worker_path_and_succeeds() -> 
                 ModelInfo(name=settings.model, provider=settings.model_provider),
                 reasoning_effort=settings.model_reasoning_effort,
             )
-            await process_run(run, safety, reader, NoResume(), NoMatch(), MemoryStore())
+            await process_run(
+                run, safety, reader, NoResume(), NoMatch(), NoTailor(), NoCritic(), MemoryStore()
+            )
             return safety.verdict
 
     verdict = asyncio.run(call())

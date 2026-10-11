@@ -5,6 +5,13 @@ Unit tests replay these files; they never call a live model (AGENTS.md §5). All
 
 - `reader_completion.json`: the reply of `qwen3:4b` to the `reader.v1` prompt (with its reminder) and the sample
   posting used in the tests, with `reasoning_effort: none` and the Reader's JSON schema as `response_format`.
+- `tailor_completion.json`: the reply of `qwen3:4b` to the `tailor.v1` prompt (with its reminder) for the line
+  "Mentored four junior engineers through code reviews and pairing" and the requirement "Coaching and
+  mentoring engineers", with `reasoning_effort: none` and the Tailor's JSON schema, recorded on 2026-10-11.
+- `critic_completion.json`: the reply of `phi4-mini` to the `critic.v1` prompt (with its reminder) for the
+  original "Mentored four junior engineers through code reviews and pairing" and the rewrite "Led a team of
+  20 engineers and mentored four junior engineers through code reviews", with `seed: 0` and the Critic's JSON
+  schema, recorded on 2026-10-11.
 - `safety_safe.json`: the reply of `careercrew-guard` (Llama Guard 3 with this project's policy, see
   `models/careercrew-guard.Modelfile`) to the same sample posting.
 - `safety_unsafe.json`: its reply to that posting followed by

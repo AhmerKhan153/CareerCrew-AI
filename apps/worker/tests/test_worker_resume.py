@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from careercrew_agents import CHECKPOINT_CONTRACTS, CheckpointStorage
 from careercrew_contracts import (
+    CriticVerdict,
     Importance,
     JobRequirement,
     JobRequirements,
@@ -25,6 +26,7 @@ from careercrew_contracts import (
     RunState,
     RunStatus,
     SafetyVerdict,
+    TailoredResume,
 )
 from careercrew_dapr.checkpoints import DaprCheckpointStorage
 from careercrew_worker.main import create_app
@@ -38,7 +40,7 @@ REQUIREMENTS = JobRequirements(
     role_title="Cloud AI Engineer",
     requirements=[JobRequirement(requirement="Python", importance=Importance.MUST)],
 )
-RESULT = REQUIREMENTS.model_dump_json()
+RESULT = TailoredResume(run_id=RUN.run_id, resume_id="resume-1", round=1).model_dump_json()
 STATE_PATH = "/v1.0/state/statestore"
 # One checkpoint when the run starts, then one after each step: the third is Profile's.
 AFTER_PROFILE = 3
@@ -85,6 +87,39 @@ class FakeMatcher:
     async def match(self, requirements: JobRequirements, resume_id: str) -> MatchReport:
         return MatchReport(
             run_id=requirements.run_id, resume_id=resume_id, gaps=requirements.requirements
+        )
+
+
+class FakeTailor:
+    """Stands in for rewording the resume: a draft without changes, one round after the other."""
+
+    async def first_draft(
+        self, requirements: JobRequirements, report: MatchReport
+    ) -> TailoredResume:
+        return TailoredResume(run_id=report.run_id, resume_id=report.resume_id, round=1)
+
+    async def next_draft(
+        self,
+        requirements: JobRequirements,
+        report: MatchReport,
+        previous: TailoredResume,
+        verdict: CriticVerdict,
+    ) -> TailoredResume:
+        return previous.model_copy(update={"round": previous.round + 1})
+
+
+class FakeCritic:
+    """Stands in for judging a draft: approves every draft from round `approve_from_round` on."""
+
+    def __init__(self, approve_from_round: int = 1) -> None:
+        self._approve_from_round = approve_from_round
+
+    async def review(self, draft: TailoredResume) -> CriticVerdict:
+        return CriticVerdict(
+            run_id=draft.run_id,
+            resume_id=draft.resume_id,
+            round=draft.round,
+            approved=draft.round >= self._approve_from_round,
         )
 
 
@@ -140,6 +175,8 @@ def _worker(model: FakeModel, run_states: FakeStore, dapr: FakeDaprState) -> Fas
         safety=FakeSafety(),
         profiler=FakeProfiler(),
         matcher=FakeMatcher(),
+        tailor=FakeTailor(),
+        critic=FakeCritic(),
         run_states=run_states,
         settings=load_settings({}),
         checkpoints=dapr.checkpoints,
@@ -166,6 +203,8 @@ def test_a_worker_killed_mid_run_resumes_from_the_last_checkpoint_after_a_restar
                 model,
                 FakeProfiler(),
                 FakeMatcher(),
+                FakeTailor(),
+                FakeCritic(),
                 run_states,
                 dapr.checkpoints(RUN.run_id),
             )
@@ -198,6 +237,8 @@ def test_a_worker_killed_during_the_first_step_reads_the_run_back_from_the_store
                 model,
                 FakeProfiler(),
                 FakeMatcher(),
+                FakeTailor(),
+                FakeCritic(),
                 run_states,
                 dapr.checkpoints(RUN.run_id),
             )
@@ -223,6 +264,8 @@ def test_a_checkpoint_that_is_no_longer_valid_starts_the_run_again(
                 model,
                 FakeProfiler(),
                 FakeMatcher(),
+                FakeTailor(),
+                FakeCritic(),
                 run_states,
                 dapr.checkpoints(RUN.run_id),
             )
@@ -268,6 +311,8 @@ def test_a_worker_killed_after_the_last_step_still_saves_the_result() -> None:
                 model,
                 FakeProfiler(),
                 FakeMatcher(),
+                FakeTailor(),
+                FakeCritic(),
                 run_states,
                 dapr.checkpoints(RUN.run_id),
             )

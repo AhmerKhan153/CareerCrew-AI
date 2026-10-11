@@ -1,11 +1,14 @@
 """Typed contracts shared by every CareerCrew service and workflow step."""
 
 from careercrew_contracts.models import (
+    ChangeLog,
     CriticVerdict,
     Importance,
     JobRequirement,
     JobRequirements,
+    LineChange,
     LineEvidence,
+    LineVerdict,
     MatchReport,
     RequirementMatch,
     ResumeLine,
@@ -16,15 +19,18 @@ from careercrew_contracts.models import (
     RunState,
     RunStatus,
     SafetyVerdict,
-    TailorDraft,
+    TailoredResume,
 )
 
 __all__ = [
+    "ChangeLog",
     "CriticVerdict",
     "Importance",
     "JobRequirement",
     "JobRequirements",
+    "LineChange",
     "LineEvidence",
+    "LineVerdict",
     "MatchReport",
     "RequirementMatch",
     "ResumeLine",
@@ -35,5 +41,5 @@ __all__ = [
     "RunState",
     "RunStatus",
     "SafetyVerdict",
-    "TailorDraft",
+    "TailoredResume",
 ]
