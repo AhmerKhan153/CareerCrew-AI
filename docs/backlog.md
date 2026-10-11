@@ -148,11 +148,15 @@ whole trace visible.
 - **Refs:** ADR-0011
 
 ### P2-06 · Interview Coach over A2A
-- **Status:** todo
+- **Status:** done
 - **Story:** As a user, I get interview questions based on my gaps.
 - **Acceptance criteria:**
-  - [ ] `apps/coach` is a separate service with an A2A Agent Card
-  - [ ] The Worker sends gaps over A2A and receives typed questions
+  - [x] `apps/coach` is a separate service with an A2A Agent Card
+        (`make coach`, port 8003; the card is at `/.well-known/agent-card.json`; official `a2a-sdk` 1.2)
+  - [x] The Worker sends gaps over A2A and receives typed questions
+        (`CoachRequest` in, `InterviewQuestions` out; a live run on 11 Oct returned two questions; the
+        mock interview with scored answers from the blueprint is not part of this story)
+- **Refs:** ADR-0012
 
 ### P2-07 · Mission Control with AG-UI
 - **Status:** todo
