@@ -15,6 +15,7 @@ def test_defaults_match_the_local_stack() -> None:
     assert settings.model_reasoning_effort is None
     assert settings.safety_model == "careercrew-guard"
     assert settings.tailor_model == "qwen3:4b"
+    assert settings.critic_model == "phi4-mini"
     assert settings.model_timeout_seconds == 300.0
 
 
@@ -31,6 +32,7 @@ def test_values_come_from_the_environment() -> None:
             "MODEL_REASONING_EFFORT": " low ",
             "MODEL_SAFETY": "guard",
             "MODEL_TAILOR": "gpt-5.4-mini",
+            "MODEL_CRITIC": "other-family-small",
             "MODEL_TIMEOUT_SECONDS": "30",
         }
     )
@@ -44,6 +46,7 @@ def test_values_come_from_the_environment() -> None:
     assert settings.model_reasoning_effort == "low"
     assert settings.safety_model == "guard"
     assert settings.tailor_model == "gpt-5.4-mini"
+    assert settings.critic_model == "other-family-small"
     assert settings.model_timeout_seconds == 30.0
 
 
@@ -106,3 +109,9 @@ def test_invalid_mcp_timeout_fails_at_startup(timeout: str) -> None:
 def test_a_lowest_match_score_outside_zero_to_one_fails_at_startup(score: str) -> None:
     with pytest.raises(ValueError, match="MATCH_MIN_SCORE"):
         load_settings({"MATCH_MIN_SCORE": score})
+
+
+@pytest.mark.parametrize("critic", ["qwen3:4b", " QWEN3:4B "])
+def test_the_critic_may_not_be_the_tailors_own_model(critic: str) -> None:
+    with pytest.raises(ValueError, match="MODEL_CRITIC must not be the same model"):
+        load_settings({"MODEL_TAILOR": "qwen3:4b", "MODEL_CRITIC": critic})
