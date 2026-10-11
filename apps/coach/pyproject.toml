@@ -1,0 +1,30 @@
+[project]
+name = "careercrew-coach"
+version = "0.1.0"
+description = "CareerCrew Interview Coach: an agent service that other agents call over A2A."
+requires-python = ">=3.12"
+dependencies = [
+  "a2a-sdk[http-server]>=1.2,<2",   # the official A2A SDK: Agent Card, JSON-RPC routes, message types
+  "careercrew-agents",
+  "careercrew-contracts",
+  "careercrew-models",
+  "careercrew-ports",
+  "careercrew-telemetry",
+  "fastapi>=0.142",
+  "pydantic>=2.8",
+  "uvicorn>=0.30",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/careercrew_coach"]
+
+[tool.uv.sources]
+careercrew-agents = { workspace = true }
+careercrew-contracts = { workspace = true }
+careercrew-models = { workspace = true }
+careercrew-ports = { workspace = true }
+careercrew-telemetry = { workspace = true }
