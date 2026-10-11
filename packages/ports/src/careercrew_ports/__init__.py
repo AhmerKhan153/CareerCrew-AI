@@ -7,10 +7,18 @@ from careercrew_ports.embeddings import Embedder, EmbeddingError
 from careercrew_ports.files import FileStore, FileStoreError
 from careercrew_ports.publisher import JobPublisher, JobPublishError
 from careercrew_ports.resume_store import ResumeStore, ResumeStoreError
+from careercrew_ports.resume_tools import (
+    MAX_MATCHES,
+    MAX_QUERY_CHARS,
+    ResumeTools,
+    ResumeToolsError,
+)
 from careercrew_ports.run_state import RunStateError, RunStateStore
 from careercrew_ports.safety import SafetyCheck, SafetyCheckError
 
 __all__ = [
+    "MAX_MATCHES",
+    "MAX_QUERY_CHARS",
     "ChatModelError",
     "CheckpointStoreError",
     "DocumentReadError",
@@ -23,6 +31,8 @@ __all__ = [
     "JobPublisher",
     "ResumeStore",
     "ResumeStoreError",
+    "ResumeTools",
+    "ResumeToolsError",
     "RunStateError",
     "RunStateStore",
     "SafetyCheck",

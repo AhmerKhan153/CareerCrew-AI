@@ -1,7 +1,7 @@
 """OpenAI-compatible adapter for the `Embedder` port: `nomic-embed-text` on Ollama locally.
 
-It uses the Worker's one model client (`model.py`), so the address, timeout and retries are
-the same as for the chat models.
+It uses the service's one model client (`client.py`), so the address, timeout and retries
+are the same as for the chat models.
 """
 
 from collections.abc import Sequence

@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 
 import httpx
@@ -12,33 +12,33 @@ from pydantic import BaseModel, ValidationError
 from careercrew_agents import (
     CHECKPOINT_CONTRACTS,
     CheckpointStorage,
+    Matcher,
     ModelInfo,
     Profiler,
     Reader,
     ReaderAgent,
     ReaderPrompt,
+    ResumeMatcher,
     ResumeProfiler,
     in_memory_checkpoints,
     load_prompt,
 )
 from careercrew_contracts import RunRequest, RunState, RunStatus
-from careercrew_dapr import DaprFileStore, DaprRunStateStore, DaprSecretError, read_secret
+from careercrew_dapr import DaprFileStore, DaprRunStateStore
 from careercrew_dapr.checkpoints import DaprCheckpointStorage
-from careercrew_documentdb import MongoResumeStore, open_database
+from careercrew_documentdb import resume_store_from_secret
+from careercrew_models import OpenAIEmbedder, open_model_client
 from careercrew_ports import (
     CheckpointStoreError,
-    ResumeStore,
-    ResumeStoreError,
     RunStateError,
     RunStateStore,
     SafetyCheck,
 )
 from careercrew_telemetry import Telemetry, run_scope, setup_telemetry
 from careercrew_worker.documents import DoclingDocumentReader
-from careercrew_worker.embeddings import OpenAIEmbedder
-from careercrew_worker.model import agent_chat_client, open_model_client
+from careercrew_worker.model import agent_chat_client
 from careercrew_worker.processor import process_run
-from careercrew_worker.resume_store import LazyResumeStore
+from careercrew_worker.resume_tools import McpResumeTools
 from careercrew_worker.safety import LlamaGuardSafetyCheck
 from careercrew_worker.settings import Settings, load_settings
 
@@ -96,6 +96,7 @@ async def handle_run(request: Request) -> dict[str, str]:
                 state.safety,
                 state.reader,
                 state.profiler,
+                state.matcher,
                 state.run_states,
                 state.checkpoints(delivery.data.run_id),
                 telemetry.tracer("careercrew_worker.workflow"),
@@ -184,32 +185,22 @@ async def _adapters_lifespan(app: FastAPI) -> AsyncIterator[None]:
                     settings.model_provider,
                     telemetry.tracer("careercrew_worker.model"),
                 ),
-                LazyResumeStore(_resume_store_connector(settings, dapr, connections)),
+                resume_store_from_secret(
+                    dapr,
+                    secret_store=settings.secrets,
+                    secret_name=settings.documentdb_uri_secret,
+                    database_name=settings.documentdb_database,
+                    connections=connections,
+                ),
+            )
+            # Nothing connects to the MCP server until a run reaches the Match step.
+            app.state.matcher = ResumeMatcher(
+                McpResumeTools(settings.mcp_url, timeout_seconds=settings.mcp_timeout_seconds),
+                settings.match_min_score,
             )
             yield
     finally:
         await asyncio.to_thread(telemetry.shutdown)
-
-
-def _resume_store_connector(
-    settings: Settings, dapr: httpx.AsyncClient, connections: AsyncExitStack
-) -> Callable[[], Awaitable[ResumeStore]]:
-    """How to reach the resume store: its address is a secret that Dapr keeps.
-
-    The connection is handed to `connections`, which closes it when the Worker stops.
-    """
-
-    async def connect() -> ResumeStore:
-        try:
-            uri = await read_secret(dapr, settings.secrets, settings.documentdb_uri_secret)
-        except DaprSecretError as exc:
-            raise ResumeStoreError(str(exc)) from exc
-        database = await connections.enter_async_context(
-            open_database(uri, settings.documentdb_database)
-        )
-        return MongoResumeStore(database)
-
-    return connect
 
 
 def _reader_prompt() -> ReaderPrompt:
@@ -223,19 +214,20 @@ def create_app(
     reader: Reader | None = None,
     safety: SafetyCheck | None = None,
     profiler: Profiler | None = None,
+    matcher: Matcher | None = None,
     run_states: RunStateStore | None = None,
     settings: Settings | None = None,
     telemetry: Telemetry | None = None,
     checkpoints: CheckpointsForRun | None = None,
 ) -> FastAPI:
-    """Build the app. Pass all four fakes in tests; otherwise the real adapters are used.
+    """Build the app. Pass all five fakes in tests; otherwise the real adapters are used.
 
     `settings` default to the process environment. So does `telemetry` with the real adapters;
     with fakes it defaults to off. `checkpoints` is used with the fakes only and defaults to
     checkpoints kept in memory, which are gone when the run ends.
     """
     title = "CareerCrew Worker"
-    fakes = (reader, safety, profiler, run_states)
+    fakes = (reader, safety, profiler, matcher, run_states)
     if all(fake is None for fake in fakes):
         telemetry = telemetry or setup_telemetry(SERVICE_NAME)
         app = FastAPI(
@@ -243,7 +235,7 @@ def create_app(
         )
     elif any(fake is None for fake in fakes):
         raise ValueError(
-            "Pass all of `reader`, `safety`, `profiler` and `run_states`, or none of them"
+            "Pass all of `reader`, `safety`, `profiler`, `matcher` and `run_states`, or none"
         )
     else:
         telemetry = telemetry or Telemetry.disabled()
@@ -251,6 +243,7 @@ def create_app(
         app.state.reader = reader
         app.state.safety = safety
         app.state.profiler = profiler
+        app.state.matcher = matcher
         app.state.run_states = run_states
         app.state.checkpoints = checkpoints or (lambda _run_id: in_memory_checkpoints())
     app.state.telemetry = telemetry

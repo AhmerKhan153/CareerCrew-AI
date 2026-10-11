@@ -4,6 +4,7 @@ import logging
 
 from careercrew_agents import (
     CheckpointStorage,
+    Matcher,
     Profiler,
     Reader,
     default_steps,
@@ -17,6 +18,7 @@ from careercrew_ports import (
     EmbeddingError,
     FileStoreError,
     ResumeStoreError,
+    ResumeToolsError,
     RunStateStore,
     SafetyCheck,
     SafetyCheckError,
@@ -36,6 +38,7 @@ _RUN_FAILURES = (
     EmbeddingError,
     FileStoreError,
     ResumeStoreError,
+    ResumeToolsError,
 )
 
 
@@ -44,6 +47,7 @@ async def process_run(
     safety: SafetyCheck,
     reader: Reader,
     profiler: Profiler,
+    matcher: Matcher,
     run_states: RunStateStore,
     checkpoints: CheckpointStorage | None = None,
     tracer: Tracer | None = None,
@@ -53,8 +57,8 @@ async def process_run(
     `checkpoints` holds this run's checkpoints only. A run that was interrupted continues from
     its last one; without `checkpoints` they are kept in memory and nothing can be resumed.
 
-    A step that cannot do its work (a model call, the safety check, reading or storing the
-    resume) is saved as `failed` with the reason. A `RunStateError` or
+    A step that cannot do its work (a model call, the safety check, reading, storing or
+    searching the resume) is saved as `failed` with the reason. A `RunStateError` or
     `CheckpointStoreError` is raised to the caller, who asks for the message again; a run that
     already finished is then skipped.
     """
@@ -65,7 +69,7 @@ async def process_run(
         return
 
     await run_states.save(RunState(run_id=run_id, status=RunStatus.RUNNING))
-    steps = default_steps(safety, reader, profiler, tracer)
+    steps = default_steps(safety, reader, profiler, matcher, tracer)
     try:
         result = await run_tailoring(request, steps, checkpoints or in_memory_checkpoints())
     except _RUN_FAILURES as exc:

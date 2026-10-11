@@ -1,9 +1,10 @@
 """The steps of the tailoring workflow, as Agent Framework executors.
 
-The Reader is real: a safety check on the posting, then the tool-less Reader agent. So is
-Profile: it stores the resume as searchable lines. Every other step still returns a fixed
-value; later stories replace one step at a time. The step IDs
-must stay the same, because a checkpoint names the step each waiting message is for.
+The Reader is real: a safety check on the posting, then the tool-less Reader agent. So are
+Profile, which stores the resume as searchable lines, and Match, which finds the lines that
+support each requirement. Every other step still returns a fixed value; later stories replace
+one step at a time. The step IDs must stay the same, because a checkpoint names the step each
+waiting message is for.
 """
 
 import logging
@@ -13,6 +14,7 @@ from typing import Never
 
 from agent_framework import Executor, WorkflowContext, handler
 
+from careercrew_agents.match import Matcher
 from careercrew_agents.profile import Profiler
 from careercrew_agents.reader import MAX_POSTING_CHARS, Reader
 from careercrew_contracts import (
@@ -117,14 +119,25 @@ class ProfileStep(_Step):
 
 
 class MatchStep(_Step):
-    """Step 3 (stub): a report with no matches and no gaps."""
+    """Step 3: say which of the posting's requirements the stored resume supports.
+
+    The requirements come from the workflow state, where the Reader step left them; the
+    resume is the one the Profile step stored. The report points at lines by number only.
+    """
 
     STEP_ID = "match"
+
+    def __init__(self, matcher: Matcher, tracer: Tracer | None = None) -> None:
+        super().__init__(tracer)
+        self._matcher = matcher
 
     @handler
     async def match(self, profile: ResumeProfile, ctx: WorkflowContext[MatchReport]) -> None:
         with self._span():
-            await ctx.send_message(MatchReport(run_id=profile.run_id))
+            requirements = JobRequirements.model_validate_json(
+                _text_state(ctx.get_state(REQUIREMENTS_KEY), REQUIREMENTS_KEY)
+            )
+            await ctx.send_message(await self._matcher.match(requirements, profile.resume_id))
 
 
 class TailorStep(_Step):
@@ -196,12 +209,16 @@ class Steps:
 
 
 def default_steps(
-    safety: SafetyCheck, reader: Reader, profiler: Profiler, tracer: Tracer | None = None
+    safety: SafetyCheck,
+    reader: Reader,
+    profiler: Profiler,
+    matcher: Matcher,
+    tracer: Tracer | None = None,
 ) -> Steps:
     return Steps(
         reader=ReaderStep(safety, reader, tracer),
         profile=ProfileStep(profiler, tracer),
-        match=MatchStep(tracer),
+        match=MatchStep(matcher, tracer),
         tailor=TailorStep(tracer),
         critic=CriticStep(tracer=tracer),
         approve=ApproveStep(tracer),

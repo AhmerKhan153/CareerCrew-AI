@@ -7,6 +7,7 @@ from careercrew_contracts import (
     Importance,
     JobRequirement,
     JobRequirements,
+    MatchReport,
     RunRequest,
     RunState,
     RunStatus,
@@ -18,6 +19,7 @@ from careercrew_ports import (
     EmbeddingError,
     FileStoreError,
     ResumeStoreError,
+    ResumeToolsError,
     RunStateError,
     SafetyCheckError,
 )
@@ -70,6 +72,15 @@ class FakeProfiler:
         return "resume-1"
 
 
+class FakeMatcher:
+    """Stands in for searching the resume: every requirement is a gap."""
+
+    async def match(self, requirements: JobRequirements, resume_id: str) -> MatchReport:
+        return MatchReport(
+            run_id=requirements.run_id, resume_id=resume_id, gaps=requirements.requirements
+        )
+
+
 class FakeStore:
     """Keeps states in memory and remembers every save in order."""
 
@@ -112,7 +123,7 @@ class BrokenStore:
 def test_saves_running_then_succeeded_with_the_requirements_as_the_result() -> None:
     reader, safety, store = FakeReader(), FakeSafety(), FakeStore()
 
-    asyncio.run(process_run(RUN, safety, reader, FakeProfiler(), store))
+    asyncio.run(process_run(RUN, safety, reader, FakeProfiler(), FakeMatcher(), store))
 
     assert store.saved == [
         RunState(run_id=RUN.run_id, status=RunStatus.RUNNING),
@@ -132,7 +143,9 @@ def test_a_flagged_posting_still_succeeds_with_valid_requirements(
     reader, store = FakeReader(), FakeStore()
 
     with caplog.at_level(logging.WARNING):
-        asyncio.run(process_run(RUN, FakeSafety(flagged=True), reader, FakeProfiler(), store))
+        asyncio.run(
+            process_run(RUN, FakeSafety(flagged=True), reader, FakeProfiler(), FakeMatcher(), store)
+        )
 
     assert store.saved[-1].status is RunStatus.SUCCEEDED
     assert len(reader.calls) == 1
@@ -147,7 +160,7 @@ def test_a_failed_safety_check_fails_the_run_before_any_model_call(
     safety = FakeSafety(error=SafetyCheckError("Could not reach the safety model: APITimeoutError"))
 
     with caplog.at_level(logging.WARNING, logger="careercrew_worker.processor"):
-        asyncio.run(process_run(RUN, safety, reader, FakeProfiler(), store))
+        asyncio.run(process_run(RUN, safety, reader, FakeProfiler(), FakeMatcher(), store))
 
     assert store.saved[-1] == RunState(
         run_id=RUN.run_id,
@@ -165,7 +178,7 @@ def test_model_failure_saves_failed_without_leaking_the_posting(
     store = FakeStore()
 
     with caplog.at_level(logging.WARNING, logger="careercrew_worker.processor"):
-        asyncio.run(process_run(RUN, FakeSafety(), reader, FakeProfiler(), store))
+        asyncio.run(process_run(RUN, FakeSafety(), reader, FakeProfiler(), FakeMatcher(), store))
 
     assert store.saved[-1] == RunState(
         run_id=RUN.run_id,
@@ -181,7 +194,7 @@ def test_a_finished_run_is_skipped_when_delivered_again(status: RunStatus) -> No
     reader, safety = FakeReader(), FakeSafety()
     store = FakeStore(existing=RunState(run_id=RUN.run_id, status=status))
 
-    asyncio.run(process_run(RUN, safety, reader, FakeProfiler(), store))
+    asyncio.run(process_run(RUN, safety, reader, FakeProfiler(), FakeMatcher(), store))
 
     assert reader.calls == []
     assert safety.checked == []
@@ -193,7 +206,7 @@ def test_an_unfinished_run_is_processed_when_delivered(status: RunStatus) -> Non
     reader = FakeReader()
     store = FakeStore(existing=RunState(run_id=RUN.run_id, status=status))
 
-    asyncio.run(process_run(RUN, FakeSafety(), reader, FakeProfiler(), store))
+    asyncio.run(process_run(RUN, FakeSafety(), reader, FakeProfiler(), FakeMatcher(), store))
 
     assert len(reader.calls) == 1
     assert store.saved[-1].status is RunStatus.SUCCEEDED
@@ -203,7 +216,7 @@ def test_state_store_failure_is_raised_and_nothing_is_checked_or_read() -> None:
     reader, safety = FakeReader(), FakeSafety()
 
     with pytest.raises(RunStateError):
-        asyncio.run(process_run(RUN, safety, reader, FakeProfiler(), BrokenStore()))
+        asyncio.run(process_run(RUN, safety, reader, FakeProfiler(), FakeMatcher(), BrokenStore()))
 
     assert reader.calls == []
     assert safety.checked == []
@@ -213,7 +226,9 @@ def test_failure_to_save_the_result_is_raised_so_the_run_is_delivered_again() ->
     store = FailsOnSave(failing_save=2)
 
     with pytest.raises(RunStateError):
-        asyncio.run(process_run(RUN, FakeSafety(), FakeReader(), FakeProfiler(), store))
+        asyncio.run(
+            process_run(RUN, FakeSafety(), FakeReader(), FakeProfiler(), FakeMatcher(), store)
+        )
 
     assert [state.status for state in store.saved] == [RunStatus.RUNNING]
 
@@ -223,7 +238,14 @@ def test_failure_to_save_a_model_failure_is_raised_too() -> None:
 
     with pytest.raises(RunStateError):
         asyncio.run(
-            process_run(RUN, FakeSafety(), reader, FakeProfiler(), FailsOnSave(failing_save=2))
+            process_run(
+                RUN,
+                FakeSafety(),
+                reader,
+                FakeProfiler(),
+                FakeMatcher(),
+                FailsOnSave(failing_save=2),
+            )
         )
 
 
@@ -247,6 +269,27 @@ class FailingProfiler:
 def test_a_resume_that_cannot_be_profiled_fails_the_run_with_the_reason(error: Exception) -> None:
     store = FakeStore()
 
-    asyncio.run(process_run(RUN, FakeSafety(), FakeReader(), FailingProfiler(error), store))
+    asyncio.run(
+        process_run(RUN, FakeSafety(), FakeReader(), FailingProfiler(error), FakeMatcher(), store)
+    )
 
     assert store.saved[-1] == RunState(run_id=RUN.run_id, status=RunStatus.FAILED, error=str(error))
+
+
+class FailingMatcher:
+    async def match(self, requirements: JobRequirements, resume_id: str) -> MatchReport:
+        raise ResumeToolsError("Could not reach the resume tools: ConnectError")
+
+
+def test_a_resume_that_cannot_be_searched_fails_the_run_with_the_reason() -> None:
+    store = FakeStore()
+
+    asyncio.run(
+        process_run(RUN, FakeSafety(), FakeReader(), FakeProfiler(), FailingMatcher(), store)
+    )
+
+    assert store.saved[-1] == RunState(
+        run_id=RUN.run_id,
+        status=RunStatus.FAILED,
+        error="Could not reach the resume tools: ConnectError",
+    )

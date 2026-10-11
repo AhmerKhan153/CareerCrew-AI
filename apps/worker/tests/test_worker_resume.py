@@ -20,6 +20,7 @@ from careercrew_contracts import (
     Importance,
     JobRequirement,
     JobRequirements,
+    MatchReport,
     RunRequest,
     RunState,
     RunStatus,
@@ -78,6 +79,15 @@ class FakeProfiler:
         return "resume-1"
 
 
+class FakeMatcher:
+    """Stands in for searching the resume: every requirement is a gap."""
+
+    async def match(self, requirements: JobRequirements, resume_id: str) -> MatchReport:
+        return MatchReport(
+            run_id=requirements.run_id, resume_id=resume_id, gaps=requirements.requirements
+        )
+
+
 class FakeStore:
     def __init__(self) -> None:
         self.saved: list[RunState] = []
@@ -129,6 +139,7 @@ def _worker(model: FakeModel, run_states: FakeStore, dapr: FakeDaprState) -> Fas
         reader=model,
         safety=FakeSafety(),
         profiler=FakeProfiler(),
+        matcher=FakeMatcher(),
         run_states=run_states,
         settings=load_settings({}),
         checkpoints=dapr.checkpoints,
@@ -150,7 +161,13 @@ def test_a_worker_killed_mid_run_resumes_from_the_last_checkpoint_after_a_restar
     with pytest.raises(WorkerKilled):
         asyncio.run(
             process_run(
-                RUN, FakeSafety(), model, FakeProfiler(), run_states, dapr.checkpoints(RUN.run_id)
+                RUN,
+                FakeSafety(),
+                model,
+                FakeProfiler(),
+                FakeMatcher(),
+                run_states,
+                dapr.checkpoints(RUN.run_id),
             )
         )
     assert [state.status for state in run_states.saved] == [RunStatus.RUNNING]
@@ -176,7 +193,13 @@ def test_a_worker_killed_during_the_first_step_reads_the_run_back_from_the_store
     with pytest.raises(WorkerKilled):
         asyncio.run(
             process_run(
-                RUN, FakeSafety(), model, FakeProfiler(), run_states, dapr.checkpoints(RUN.run_id)
+                RUN,
+                FakeSafety(),
+                model,
+                FakeProfiler(),
+                FakeMatcher(),
+                run_states,
+                dapr.checkpoints(RUN.run_id),
             )
         )
     assert model.calls == 0
@@ -195,7 +218,13 @@ def test_a_checkpoint_that_is_no_longer_valid_starts_the_run_again(
     with pytest.raises(WorkerKilled):
         asyncio.run(
             process_run(
-                RUN, FakeSafety(), model, FakeProfiler(), run_states, dapr.checkpoints(RUN.run_id)
+                RUN,
+                FakeSafety(),
+                model,
+                FakeProfiler(),
+                FakeMatcher(),
+                run_states,
+                dapr.checkpoints(RUN.run_id),
             )
         )
     latest = dapr.values[f"checkpoints:{RUN.run_id}"][-1]["checkpoint_id"]
@@ -234,7 +263,13 @@ def test_a_worker_killed_after_the_last_step_still_saves_the_result() -> None:
     with pytest.raises(WorkerKilled):
         asyncio.run(
             process_run(
-                RUN, FakeSafety(), model, FakeProfiler(), run_states, dapr.checkpoints(RUN.run_id)
+                RUN,
+                FakeSafety(),
+                model,
+                FakeProfiler(),
+                FakeMatcher(),
+                run_states,
+                dapr.checkpoints(RUN.run_id),
             )
         )
 

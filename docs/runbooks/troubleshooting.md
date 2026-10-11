@@ -13,6 +13,8 @@ Add an entry every time something new breaks. Format: **Symptom → Cause → Fi
 | RabbitMQ queues | `http://localhost:15672` (guest / guest, local only) |
 | Model server | `curl http://localhost:11434/api/tags` |
 | A run's saved state | `curl http://localhost:8000/runs/<run_id>`, or `docker exec dapr_redis redis-cli hgetall run:<run_id>` |
+| Is the MCP server up | `curl http://localhost:8002/health`; its terminal prints `POST /mcp ... 200 OK` lines for each tool call |
+| What the Match step found | Worker terminal: `the resume supports <n> of <m> requirements` |
 | Was a resume stored | Worker terminal: `Stored resume <resume_id>: <n> lines`, or `is already stored; not reading it again` |
 | Is the Worker subscribed | Worker terminal: `app is subscribed to the following topics: [[runs]] through pubsub=jobs` |
 
@@ -33,6 +35,7 @@ Add an entry every time something new breaks. Format: **Symptom → Cause → Fi
    | `safety check` | `careercrew-worker` | The safety model's verdict on the posting: `careercrew.safety.flagged` is true or false |
    | `chat <model>` | `careercrew-worker` | The model call: duration, `gen_ai.usage.*` token counts, `error.type` |
    | `embeddings <model>` | `careercrew-worker` | The resume's lines being turned into vectors; absent when the resume was already stored |
+   | `execute_tool <tool>` | `careercrew-mcp` | One tool call on the MCP server, under `step match`; its child `embeddings` is the query. It has no `run_id` (the ID stays in the Worker): find it through the run's trace |
 
 4. What a broken trace means:
    - It ends at `/v1.0/publish/jobs/runs`: the Worker never received the run (see "A run stays `queued` forever").
@@ -119,6 +122,43 @@ To check that stored lines can be found by meaning, export `DOCUMENTDB_URI` (see
   reads the file at start) and post the run again; nothing is retried by itself.
 - **Prevention:** `make setup` only copies `secrets/local.example.json` when `secrets/local.json` does not
   exist, so a new secret has to be added to an existing file by hand.
+
+### A run fails with `Could not reach the resume tools: ...` or `The resume tool search_resume failed: ...`
+
+- **Symptom:** the run's state is `failed` with one of these errors, after the Reader and Profile steps.
+- **Cause:** the Match step calls the MCP server at `MCP_URL`. `Could not reach ... ConnectError`: the server
+  is not running. `... MCPError <code>`: something answered, but not as the MCP server should: a wrong path
+  in `MCP_URL` (it must end in `/mcp`), a host name the server does not answer to (see the next entry), a
+  server error, or no answer within `MCP_TIMEOUT_SECONDS`; the first call of a run waits while Ollama swaps
+  the chat model for the embedding model. The Worker logs the same line as a warning; the MCP server's
+  terminal shows the request and its status. `search_resume failed`: the
+  server answered with an error, and the text after it is the server's own reason: `Dapr refused to read the
+  secret documentdb-uri`, `Could not search resume <id>: ...` (see the entry on the resume store) or
+  `Could not reach the embedding model`. `Error executing tool search_resume` with nothing after it is a bug
+  in the server; its terminal has the stack trace.
+- **Fix:** start `make mcp` and post the run again. Raise `MCP_TIMEOUT_SECONDS` on a slow machine.
+- **Prevention:** start all three services before posting a run: `make api`, `make worker`, `make mcp`.
+
+### The MCP server answers `421 Invalid Host header` or `403 Invalid Origin header`
+
+- **Symptom:** a client other than the Worker (a browser tool, a container, another machine) gets one of these.
+- **Cause:** by design. The server has no sign-in yet, so it answers only to this machine's own names
+  (`127.0.0.1`, `localhost`) plus those in `MCP_ALLOWED_HOSTS`, and refuses calls that a page on another
+  site made. A container that reaches it as `host.docker.internal` sends that name as `Host`.
+- **Fix:** call it as `http://localhost:8002/mcp` from the same machine.
+- **Prevention:** do not open the server to a network before it has sign-in (Phase 3).
+
+### The match report calls a requirement met that the resume does not support
+
+- **Symptom:** a requirement is in `met` although the evidence line says something else, for example
+  "Fluent in Japanese" met by "Fluent in English and Urdu" (score 0.68).
+- **Cause:** the Match step compares meaning with an embedding model. Two sentences on the same subject score
+  high whatever they claim. Measured on the sample resume on 11 Oct: lines that support a requirement score
+  0.60 to 0.83, unrelated ones 0.37 to 0.52, and that same-subject miss 0.68.
+- **Fix:** none in this step. Raising `MATCH_MIN_SCORE` above 0.60 starts losing true matches ("Python"
+  against a skills line scores 0.60). The Critic reads the evidence lines themselves (P2-05).
+- **Prevention:** `evals/test_match.py` keeps this case as an expected failure and checks that the default
+  score still separates the others.
 
 ### Storing a resume fails after `MODEL_EMBEDDING` was changed
 

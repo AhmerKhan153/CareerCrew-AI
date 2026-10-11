@@ -5,11 +5,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from careercrew_agents import Reader, ReaderAgent, ResumeProfiler
+from careercrew_agents import Reader, ReaderAgent, ResumeMatcher, ResumeProfiler
 from careercrew_contracts import (
     Importance,
     JobRequirement,
     JobRequirements,
+    MatchReport,
     RunRequest,
     RunState,
     RunStatus,
@@ -63,6 +64,15 @@ class FakeProfiler:
         return "resume-1"
 
 
+class FakeMatcher:
+    """Stands in for searching the resume: every requirement is a gap."""
+
+    async def match(self, requirements: JobRequirements, resume_id: str) -> MatchReport:
+        return MatchReport(
+            run_id=requirements.run_id, resume_id=resume_id, gaps=requirements.requirements
+        )
+
+
 class FakeStore:
     def __init__(self) -> None:
         self.states: dict[str, RunState] = {}
@@ -95,6 +105,7 @@ def _app(model: Reader, run_states: RunStateStore, env: dict[str, str] | None = 
         reader=model,
         safety=FakeSafety(),
         profiler=FakeProfiler(),
+        matcher=FakeMatcher(),
         run_states=run_states,
         settings=load_settings(env or {}),
     )
@@ -271,6 +282,7 @@ def test_default_app_wires_the_adapters_from_the_environment(
         reader = app.state.reader
         safety = app.state.safety
         profiler = app.state.profiler
+        matcher = app.state.matcher
         checkpoints = app.state.checkpoints(RUN.run_id)
 
     assert isinstance(checkpoints, DaprCheckpointStorage)
@@ -284,6 +296,8 @@ def test_default_app_wires_the_adapters_from_the_environment(
     assert safety.name == "some-guard"
     # Nothing connects to the resume store until a run needs it, so no sidecar is needed here.
     assert isinstance(profiler, ResumeProfiler)
+    # Nor to the MCP server until a run reaches the Match step.
+    assert isinstance(matcher, ResumeMatcher)
 
 
 def test_the_default_app_prints_info_lines_from_its_own_packages(

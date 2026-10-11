@@ -75,7 +75,7 @@ curl http://localhost:8000/runs/<run_id>
 
 The Worker's sidecar subscribes to the `runs` topic and delivers each run to the Worker over HTTP. The Worker
 runs it as an Agent Framework workflow: Reader → Profile → Match → Tailor ⇄ Critic → Approve. For now the
-Reader and Profile do real work; the other steps are stubs that later stories fill in. The Reader first asks a safety
+Reader, Profile and Match do real work; the other steps are stubs that later stories fill in. The Reader first asks a safety
 model (Llama Guard) whether the posting carries hidden instructions, then a model with **no tools** lists the
 role title and requirements as `JobRequirements`. That list, as JSON, is the run's `result` for now. A flagged
 posting is still read (the Worker logs a warning); see ADR-0008 for why. The Worker saves `queued` → `running` → `succeeded` or `failed` in the Dapr `statestore`
@@ -87,6 +87,13 @@ each with the headings it stood under. An embedding model turns every line into 
 vectors go to DocumentDB through `pymongo` (collections `profiles` and `resume_lines`, with a vector index).
 The resume's ID is the SHA-256 of the file, so the same file is read and embedded once; only that ID travels
 on to the next step. No model reads the resume here. A resume that cannot be found or read fails the run.
+
+The Match step asks, for every requirement the Reader found, which resume lines are closest in meaning to
+it. It calls the `search_resume` tool on the MCP server (below) and sorts the requirements into met, with the
+line numbers and scores as evidence, and gaps. A line counts from a score of `MATCH_MIN_SCORE` (0.55) up. That
+is a measure of subject, not of truth: "Fluent in English and Urdu" scores 0.68 for "Fluent in Japanese".
+The Critic will read the lines themselves (P2-05). The report is not shown yet; the Worker logs
+`the resume supports <n> of <m> requirements`.
 
 After every step the workflow saves a checkpoint in the same `statestore` (ADR-0007). Stop the Worker in the
 middle of a run and start it again: the run is delivered again and continues after the last finished step
@@ -103,8 +110,39 @@ middle of a run and start it again: the run is delivered again and continues aft
   a run's state it answers `RETRY` and Dapr delivers the run again (`components/local/resiliency.yaml`).
 - The Worker reads the database address from the Dapr `secrets` store (the secret `documentdb-uri`, in
   `secrets/local.json` locally) when the first run needs it. Only DOCX resumes can be read for now.
-- `make eval` runs the Reader, safety and Profile evals against the live models and the local DocumentDB
-  (minutes; not part of `make check`). The Profile eval needs `DOCUMENTDB_URI` exported; see `.env.example`.
+- `make eval` runs the Reader, safety, Profile and Match evals against the live models and the local
+  DocumentDB (minutes; not part of `make check`). The Profile eval needs `DOCUMENTDB_URI` exported (see
+  `.env.example`); the Match eval needs `make mcp` running and the sample resume stored by one run.
+
+### Run the MCP server
+
+```bash
+make mcp        # MCP server on http://localhost:8002/mcp with its own Dapr sidecar (needs `make up`)
+```
+
+MCP (Model Context Protocol) is a standard way to offer tools to AI programs. This server offers two, both
+read-only, over the stored resume lines:
+
+| Tool | Arguments | Returns |
+| --- | --- | --- |
+| `search_resume` | `resume_id`, `query` (2 to 500 characters), `k` (1 to 10, default 3) | the `k` lines closest in meaning to `query`, each with a score |
+| `get_resume_line` | `resume_id`, `n` (the line's position, from 0) | that line, or null |
+
+`resume_id` is the SHA-256 of the resume file; the Worker logs it (`Stored resume <resume_id>`). The Match
+step needs the server: start it before posting a run, or the run fails with
+`Could not reach the resume tools: ConnectError`.
+
+Try the tools by hand with MCP Inspector (needs Node.js): run `npx @modelcontextprotocol/inspector`, choose
+the transport **Streamable HTTP**, enter `http://localhost:8002/mcp`, connect, and open **Tools**.
+
+- Every call is one `POST /mcp` answered with JSON; the server keeps no session. `GET /health` is outside
+  the protocol.
+- There is no sign-in yet (Phase 3). The server listens on `127.0.0.1` only and refuses requests whose
+  `Host` is not this machine's own name (add others with `MCP_ALLOWED_HOSTS`) or that carry another site's
+  `Origin`, so a page from the internet cannot call it through your browser. A page served from `localhost`
+  still can.
+- Lines are text from the resume's author: treat every result as data, never as instructions.
+- The query is embedded with `MODEL_EMBEDDING`, which must be the model the resume was stored with.
 
 ### See a run's trace
 
@@ -129,11 +167,12 @@ docs/context/           current state, glossary  docs/runbooks/ troubleshooting
 packages/contracts/     typed messages shared by every service
 packages/ports/         interfaces the apps depend on; adapters implement them
 packages/dapr/          Dapr adapters shared by the services (sidecar HTTP API)
+packages/models/        the OpenAI-compatible model client and the embedder, shared by the services
 packages/documentdb/    MongoDB API adapter: resume lines and vector search (`pymongo`)
 packages/agents/        the tailoring workflow and its steps; prompts as versioned files
 apps/                   api, worker, coach, mcp, web  (built in Phases 1-2)
 components/             Dapr components: local/ and azure/
 models/                 Ollama model files (the safety model's policy)
 infra/                  Bicep modules (Phase 3)
-evals/                  AI quality tests against the live model (`make eval`)
+evals/                  AI quality tests against the live local stack (`make eval`)
 ```

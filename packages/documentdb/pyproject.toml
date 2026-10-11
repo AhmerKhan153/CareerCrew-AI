@@ -5,7 +5,9 @@ description = "MongoDB API adapters shared by CareerCrew services: DocumentDB lo
 requires-python = ">=3.12"
 dependencies = [
   "careercrew-contracts",
+  "careercrew-dapr",
   "careercrew-ports",
+  "httpx>=0.27",
   "pymongo>=4.13",   # 4.13 is the first release whose async client is stable
 ]
 
@@ -18,4 +20,5 @@ packages = ["src/careercrew_documentdb"]
 
 [tool.uv.sources]
 careercrew-contracts = { workspace = true }
+careercrew-dapr = { workspace = true }
 careercrew-ports = { workspace = true }

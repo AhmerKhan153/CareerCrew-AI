@@ -116,12 +116,25 @@ class MongoResumeStore:
         except PyMongoError as exc:
             raise _error("search", resume_id, exc) from None
         try:
-            return [_match(document) for document in found]
+            return [
+                ResumeLineMatch(line=_line(document), score=document["score"]) for document in found
+            ]
         except (KeyError, ValidationError):
-            # `from None`: the message would quote a stored line.
-            raise ResumeStoreError(
-                f"A stored line of resume {resume_id} is not a valid ResumeLine"
-            ) from None
+            raise _not_valid(resume_id) from None
+
+    async def get_line(self, resume_id: str, n: int) -> ResumeLine | None:
+        try:
+            document = await self._lines.find_one(
+                {"_id": f"{resume_id}:{n}"}, {"n": 1, "section": 1, "text": 1}
+            )
+        except PyMongoError as exc:
+            raise _error("read a line of", resume_id, exc) from None
+        if document is None:
+            return None
+        try:
+            return _line(document)
+        except (KeyError, ValidationError):
+            raise _not_valid(resume_id) from None
 
 
 def _indexes(dimensions: int) -> dict[str, Any]:
@@ -147,9 +160,13 @@ def _indexes(dimensions: int) -> dict[str, Any]:
     }
 
 
-def _match(document: Document) -> ResumeLineMatch:
-    line = ResumeLine(n=document["n"], section=document["section"], text=document["text"])
-    return ResumeLineMatch(line=line, score=document["score"])
+def _line(document: Document) -> ResumeLine:
+    return ResumeLine(n=document["n"], section=document["section"], text=document["text"])
+
+
+def _not_valid(resume_id: str) -> ResumeStoreError:
+    """Raise it `from None`: the cause's message would quote a stored line."""
+    return ResumeStoreError(f"A stored line of resume {resume_id} is not a valid ResumeLine")
 
 
 def _error(action: str, resume_id: str, exc: PyMongoError) -> ResumeStoreError:

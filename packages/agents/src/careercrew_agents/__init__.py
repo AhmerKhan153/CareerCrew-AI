@@ -5,6 +5,7 @@ from importlib import resources
 
 from agent_framework import CheckpointStorage
 
+from careercrew_agents.match import Matcher, ResumeMatcher
 from careercrew_agents.profile import Profiler, ResumeProfiler
 from careercrew_agents.reader import (
     MAX_POSTING_CHARS,
@@ -29,11 +30,13 @@ __all__ = [
     "WORKFLOW_NAME",
     "CheckpointStorage",
     "CriticStep",
+    "Matcher",
     "ModelInfo",
     "Profiler",
     "Reader",
     "ReaderAgent",
     "ReaderPrompt",
+    "ResumeMatcher",
     "ResumeProfiler",
     "Steps",
     "build_workflow",

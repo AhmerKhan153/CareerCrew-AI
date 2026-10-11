@@ -7,6 +7,10 @@ from dataclasses import dataclass
 
 from careercrew_dapr import sidecar_base_url
 
+# A resume line this close in meaning to a requirement, or closer, counts as evidence for it.
+# Measured with `nomic-embed-text` on the sample resume (`evals/test_match.py`).
+DEFAULT_MATCH_MIN_SCORE = "0.55"
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -25,6 +29,9 @@ class Settings:
     model_timeout_seconds: float
     documentdb_database: str
     documentdb_uri_secret: str
+    mcp_url: str
+    mcp_timeout_seconds: float
+    match_min_score: float
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
@@ -43,18 +50,33 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         model_reasoning_effort=source.get("MODEL_REASONING_EFFORT", "").strip() or None,
         safety_model=source.get("MODEL_SAFETY", "careercrew-guard"),
         embedding_model=source.get("MODEL_EMBEDDING", "nomic-embed-text"),
-        model_timeout_seconds=_seconds(source.get("MODEL_TIMEOUT_SECONDS", "300")),
+        model_timeout_seconds=_seconds("MODEL_TIMEOUT_SECONDS", source, "300"),
         documentdb_database=source.get("DOCUMENTDB_DATABASE", "careercrew"),
         # The name of the secret that holds the address, never the address itself.
         documentdb_uri_secret=source.get("DOCUMENTDB_URI_SECRET", "documentdb-uri"),
+        mcp_url=source.get("MCP_URL", "http://127.0.0.1:8002/mcp"),
+        # One tool call; the first one after a chat model was in use waits for a model swap.
+        mcp_timeout_seconds=_seconds("MCP_TIMEOUT_SECONDS", source, "60"),
+        match_min_score=_score(source.get("MATCH_MIN_SCORE", DEFAULT_MATCH_MIN_SCORE)),
     )
 
 
-def _seconds(value: str) -> float:
+def _seconds(name: str, source: Mapping[str, str], default: str) -> float:
+    value = source.get(name, default)
     try:
         seconds = float(value)
     except ValueError:
         seconds = math.nan
     if not math.isfinite(seconds) or seconds <= 0:
-        raise ValueError(f"MODEL_TIMEOUT_SECONDS must be a positive number, got {value!r}")
+        raise ValueError(f"{name} must be a positive number, got {value!r}")
     return seconds
+
+
+def _score(value: str) -> float:
+    try:
+        score = float(value)
+    except ValueError:
+        score = math.nan
+    if not 0 <= score <= 1:
+        raise ValueError(f"MATCH_MIN_SCORE must be a number from 0 to 1, got {value!r}")
+    return score

@@ -122,11 +122,15 @@ whole trace visible.
 - **Refs:** ADR-0009; ADR-0003
 
 ### P2-04 · MCP server with resume tools
-- **Status:** todo
+- **Status:** done
 - **Story:** As an agent, I look up resume evidence through standard tools.
 - **Acceptance criteria:**
-  - [ ] MCP server exposing `search_resume` and `get_resume_line`
-  - [ ] Works from MCP Inspector and from the workflow's Match step
+  - [x] MCP server exposing `search_resume` and `get_resume_line`
+        (`apps/mcp` on the `mcp` SDK 2.3, `make mcp`; both tools called live on 11 Oct)
+  - [x] Works from MCP Inspector and from the workflow's Match step
+        (Match step: a live run on 11 Oct found 4 of 5 requirements met with the right lines.
+        MCP Inspector: tried by the developer on 11 Oct)
+- **Refs:** ADR-0010; ADR-0009
 
 ### P2-05 · Tailor and Critic loop
 - **Status:** todo

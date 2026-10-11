@@ -19,9 +19,8 @@ from careercrew_agents import ResumeProfiler
 from careercrew_contracts import ResumeLine, ResumeLineMatch
 from careercrew_documentdb import MongoResumeStore, open_database
 from careercrew_documentdb.resume_store import LINES
+from careercrew_models import OpenAIEmbedder, open_model_client
 from careercrew_worker.documents import DoclingDocumentReader
-from careercrew_worker.embeddings import OpenAIEmbedder
-from careercrew_worker.model import open_model_client
 from careercrew_worker.settings import load_settings
 
 SAMPLE = Path(__file__).resolve().parents[1] / "apps/worker/tests/fixtures/sample_resume.docx"
