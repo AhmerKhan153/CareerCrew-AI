@@ -2,6 +2,7 @@
 
 from careercrew_ports.chat import ChatModelError
 from careercrew_ports.checkpoints import CheckpointStoreError
+from careercrew_ports.coach import Coach, CoachError
 from careercrew_ports.documents import DocumentReader, DocumentReadError
 from careercrew_ports.embeddings import Embedder, EmbeddingError
 from careercrew_ports.files import FileStore, FileStoreError
@@ -21,6 +22,8 @@ __all__ = [
     "MAX_QUERY_CHARS",
     "ChatModelError",
     "CheckpointStoreError",
+    "Coach",
+    "CoachError",
     "DocumentReadError",
     "DocumentReader",
     "Embedder",
