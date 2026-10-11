@@ -8,22 +8,24 @@ from fastapi.testclient import TestClient
 
 from careercrew_agents import ModelInfo, ReaderAgent, ReaderPrompt
 from careercrew_contracts import (
+    CoachRequest,
     CriticVerdict,
     Importance,
+    InterviewQuestions,
     JobRequirement,
     JobRequirements,
     MatchReport,
     RunRequest,
+    RunResult,
     RunState,
     SafetyVerdict,
     TailoredResume,
 )
-from careercrew_models import open_model_client
+from careercrew_models import agent_chat_client, open_model_client
 from careercrew_ports import ChatModelError
 from careercrew_telemetry import RUN_ID_ATTRIBUTE, Telemetry, Tracer
 from careercrew_telemetry.testing import in_memory_telemetry
 from careercrew_worker.main import create_app
-from careercrew_worker.model import agent_chat_client
 from careercrew_worker.settings import load_settings
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -35,7 +37,11 @@ REQUIREMENTS = JobRequirements(
     role_title="Cloud AI Engineer",
     requirements=[JobRequirement(requirement="Python", importance=Importance.MUST)],
 )
-RESULT = TailoredResume(run_id=RUN.run_id, resume_id="resume-1", round=1).model_dump_json()
+RESULT = RunResult(
+    run_id=RUN.run_id,
+    resume=TailoredResume(run_id=RUN.run_id, resume_id="resume-1", round=1),
+    interview=InterviewQuestions(run_id=RUN.run_id),
+).model_dump_json()
 TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
 TRACEPARENT = f"00-{TRACE_ID}-b7ad6b7169203331-01"
 
@@ -113,6 +119,13 @@ class FakeCritic:
         )
 
 
+class FakeCoach:
+    """Stands in for the Interview Coach: no questions."""
+
+    async def questions(self, request: CoachRequest) -> InterviewQuestions:
+        return InterviewQuestions(run_id=request.run_id)
+
+
 class FakeStore:
     def __init__(self) -> None:
         self.states: dict[str, RunState] = {}
@@ -149,6 +162,7 @@ def test_a_delivered_run_continues_the_trace_dapr_carried_and_tags_every_span() 
         matcher=FakeMatcher(),
         tailor=FakeTailor(),
         critic=FakeCritic(),
+        coach=FakeCoach(),
         run_states=FakeStore(),
         settings=load_settings({}),
         telemetry=telemetry,
@@ -172,6 +186,7 @@ def test_a_delivered_run_continues_the_trace_dapr_carried_and_tags_every_span() 
         "step tailor",
         "step critic",
         "step approve",
+        "step coach",
         "POST /runs",
     ]
     check, chat, reader = finished[0], finished[1], finished[2]
@@ -195,6 +210,7 @@ def test_dapr_start_up_calls_are_not_traced() -> None:
         matcher=FakeMatcher(),
         tailor=FakeTailor(),
         critic=FakeCritic(),
+        coach=FakeCoach(),
         run_states=FakeStore(),
         settings=load_settings({}),
         telemetry=telemetry,
@@ -301,6 +317,7 @@ def test_a_delivery_with_a_forged_run_id_tags_nothing() -> None:
         matcher=FakeMatcher(),
         tailor=FakeTailor(),
         critic=FakeCritic(),
+        coach=FakeCoach(),
         run_states=FakeStore(),
         settings=load_settings({}),
         telemetry=telemetry,

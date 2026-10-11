@@ -1,6 +1,6 @@
 # One set of commands for humans, AI assistants and CI.
 .DEFAULT_GOAL := help
-.PHONY: help setup up down models api worker mcp logs fmt lint typecheck test eval check
+.PHONY: help setup up down models api worker mcp coach logs fmt lint typecheck test eval check
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -28,10 +28,10 @@ models: ## Pull the local models used by the agents
 
 # Where the services send traces: the Aspire Dashboard from `make up`. The sidecars' address is
 # in $(DAPR_CONFIG); change both together or the trace is split across two places.
-api worker mcp: export OTEL_EXPORTER_OTLP_ENDPOINT ?= http://localhost:4317
+api worker mcp coach: export OTEL_EXPORTER_OTLP_ENDPOINT ?= http://localhost:4317
 # qwen3 "thinks" for minutes on a CPU before it answers; the Reader's task does not need it.
 # Unset it (`MODEL_REASONING_EFFORT=`) for a model that rejects the setting.
-worker eval: export MODEL_REASONING_EFFORT ?= none
+worker coach eval: export MODEL_REASONING_EFFORT ?= none
 DAPR_CONFIG ?= components/local/config.yaml
 
 API_PORT ?= 8000
@@ -57,6 +57,11 @@ mcp: ## Start the MCP server with its Dapr sidecar (http://localhost:8002/mcp; n
 	dapr run --app-id mcp --app-port $(MCP_PORT) --dapr-http-port $(MCP_DAPR_HTTP_PORT) \
 		--resources-path components/local --config $(DAPR_CONFIG) -- \
 		uv run uvicorn careercrew_mcp.main:create_app --factory --port $(MCP_PORT)
+
+COACH_PORT ?= 8003
+
+coach: ## Start the Interview Coach (http://localhost:8003; needs `make up` and `make models`)
+	uv run uvicorn careercrew_coach.main:create_app --factory --port $(COACH_PORT)
 
 logs: ## Tail logs from the local stack
 	docker compose logs -f --tail 100

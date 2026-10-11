@@ -3,8 +3,11 @@ from pydantic import ValidationError
 
 from careercrew_contracts import (
     ChangeLog,
+    CoachRequest,
     CriticVerdict,
     Importance,
+    InterviewQuestion,
+    InterviewQuestions,
     JobRequirement,
     JobRequirements,
     LineChange,
@@ -17,6 +20,7 @@ from careercrew_contracts import (
     ResumeProfile,
     RunAccepted,
     RunRequest,
+    RunResult,
     RunState,
     RunStatus,
     SafetyVerdict,
@@ -245,3 +249,44 @@ def test_a_line_is_changed_or_judged_once_only() -> None:
             approved=False,
             verdicts=[LineVerdict(n=3, supported=True), LineVerdict(n=3, supported=False)],
         )
+
+
+def test_a_run_result_is_the_tailored_resume_with_or_without_an_interview() -> None:
+    resume = TailoredResume(run_id="abc", resume_id="9f2c", round=1)
+    question = InterviewQuestion(gap="Kubernetes", question="How would you deploy it?")
+    interview = InterviewQuestions(run_id="abc", questions=[question])
+
+    result = RunResult(run_id="abc", resume=resume, interview=interview)
+
+    assert (result.schema_version, result.resume, result.interview) == ("1", resume, interview)
+    assert RunResult(run_id="abc", resume=resume).interview is None
+    assert question.listen_for == ""
+
+
+def test_a_coach_request_carries_the_gaps_of_one_run() -> None:
+    gap = JobRequirement(requirement="Kubernetes", importance=Importance.MUST)
+
+    request = CoachRequest(run_id="abc", role_title="Backend Engineer", gaps=[gap])
+
+    assert (request.schema_version, request.gaps) == ("1", [gap])
+    assert CoachRequest(run_id="abc", role_title="x").gaps == []
+    with pytest.raises(ValidationError):
+        CoachRequest(run_id="abc", role_title="x" * 201)
+    with pytest.raises(ValidationError):
+        CoachRequest(run_id="abc", role_title="x", gaps=[gap] * 41)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"gap": "", "question": "Why?"},
+        {"gap": "Kubernetes", "question": ""},
+        {"gap": "Kubernetes", "question": "Why?\nAnd how?"},
+        {"gap": "Kubernetes", "question": "x" * 501},
+        {"gap": "Kubernetes", "question": "Why?", "listen_for": "x" * 501},
+        {"gap": "Kubernetes", "question": "Why?", "answer": "Because"},
+    ],
+)
+def test_an_interview_question_is_one_short_line_about_one_gap(fields: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        InterviewQuestion.model_validate(fields)

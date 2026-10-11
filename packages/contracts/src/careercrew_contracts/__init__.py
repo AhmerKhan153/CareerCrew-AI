@@ -2,8 +2,11 @@
 
 from careercrew_contracts.models import (
     ChangeLog,
+    CoachRequest,
     CriticVerdict,
     Importance,
+    InterviewQuestion,
+    InterviewQuestions,
     JobRequirement,
     JobRequirements,
     LineChange,
@@ -16,6 +19,7 @@ from careercrew_contracts.models import (
     ResumeProfile,
     RunAccepted,
     RunRequest,
+    RunResult,
     RunState,
     RunStatus,
     SafetyVerdict,
@@ -24,8 +28,11 @@ from careercrew_contracts.models import (
 
 __all__ = [
     "ChangeLog",
+    "CoachRequest",
     "CriticVerdict",
     "Importance",
+    "InterviewQuestion",
+    "InterviewQuestions",
     "JobRequirement",
     "JobRequirements",
     "LineChange",
@@ -38,6 +45,7 @@ __all__ = [
     "ResumeProfile",
     "RunAccepted",
     "RunRequest",
+    "RunResult",
     "RunState",
     "RunStatus",
     "SafetyVerdict",

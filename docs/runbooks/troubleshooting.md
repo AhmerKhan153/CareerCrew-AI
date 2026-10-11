@@ -15,6 +15,8 @@ Add an entry every time something new breaks. Format: **Symptom → Cause → Fi
 | A run's saved state | `curl http://localhost:8000/runs/<run_id>`, or `docker exec dapr_redis redis-cli hgetall run:<run_id>` |
 | Is the MCP server up | `curl http://localhost:8002/health`; its terminal prints `POST /mcp ... 200 OK` lines for each tool call |
 | What the Match step found | Worker terminal: `the resume supports <n> of <m> requirements` |
+| Is the Coach up | `curl http://localhost:8003/health`; its card: `curl http://localhost:8003/.well-known/agent-card.json` |
+| Did the Coach answer | Worker terminal: no line when it did; `no interview questions: <reason>` when it did not. In the trace: `careercrew.coach.answered` on `step coach` |
 | What the Tailor and Critic did | Worker terminal: `the Tailor changed <n> of <m> lines`, `the Critic refused <n> of <m> changes in round <r>`, `<n> of <m> changes left out` |
 | Was a resume stored | Worker terminal: `Stored resume <resume_id>: <n> lines`, or `is already stored; not reading it again` |
 | Is the Worker subscribed | Worker terminal: `app is subscribed to the following topics: [[runs]] through pubsub=jobs` |
@@ -148,6 +150,22 @@ To check that stored lines can be found by meaning, export `DOCUMENTDB_URI` (see
   site made. A container that reaches it as `host.docker.internal` sends that name as `Host`.
 - **Fix:** call it as `http://localhost:8002/mcp` from the same machine.
 - **Prevention:** do not open the server to a network before it has sign-in (Phase 3).
+
+### A run succeeds but `interview` is null
+
+- **Symptom:** the run's `result` has the tailored resume and `"interview": null`; the Worker logged
+  `no interview questions: <reason>`.
+- **Cause:** by design the Coach is optional for a run. `Could not ask the Coach: AgentCardResolutionError`:
+  the Coach is not running at `COACH_URL`, or that address serves no Agent Card. `... InternalError`: the
+  Coach was reached but its model call failed; its own terminal has the reason. `... A2AClientTimeoutError`:
+  it took longer than `COACH_TIMEOUT_SECONDS` (300; one model call per gap, up to eight, and Ollama may swap
+  models first), and the Coach keeps working on an answer nobody waits for. `The Coach's answer is not
+  InterviewQuestions`, `answered about another run`, `card sends messages to another address` or another
+  error type: something else answers at that address, or the card names a different host.
+- **Fix:** start `make coach` and post the run again. An `"interview"` with an empty `questions` list is not
+  an error: the resume supported every requirement, so nothing was asked.
+- **Prevention:** start all four services before posting a run: `make api`, `make worker`, `make mcp`,
+  `make coach`.
 
 ### The tailored resume has few changes, or none
 

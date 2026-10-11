@@ -4,7 +4,7 @@
 
 **Last updated:** 2026-10-11
 **Current phase:** Phase 2 — Agents, locally (started early, 5 Oct)
-**Next milestone:** interview questions from the gaps, over A2A (P2-06).
+**Next milestone:** watch a run live: AG-UI events and the Mission Control web app (P2-07).
 
 ## Done
 
@@ -97,10 +97,21 @@
   1 expected failure; Critic 20 pass, 2 expected failures. 488 tests. Branch `feat/p2-05-tailor-critic` (on top of
   P2-04's branch), not pushed.
 
+- **P2-06 Interview Coach over A2A** (11 Oct): new service `apps/coach` (`make coach`, port 8003, no Dapr
+  sidecar) on the official `a2a-sdk` 1.2: an Agent Card and a JSON-RPC endpoint. A seventh workflow step sends
+  the run's gaps as a `CoachRequest` and gets `InterviewQuestions` (one model call per gap, at most eight,
+  prompt `coach.v1`). New port `Coach` with two implementations: `InterviewCoach` (the agent, in the service)
+  and `A2ACoach` (the Worker's client). The run's `result` is now a `RunResult`: the tailored resume plus the
+  interview, or `null` when the Coach could not be asked (the run still succeeds). `agent_chat_client` moved
+  to `packages/models`. New settings `COACH_URL`, `COACH_TIMEOUT_SECONDS`, `COACH_PUBLIC_URL`, `MODEL_COACH`;
+  new dependency `a2a-sdk`; ADR-0012. Verified live: a run through four services took 244 s and returned one
+  supported change and two questions. Eval: 3 pass. 549 tests. Branch `feat/p2-06-coach-a2a` (on top of P2-05's branch),
+  not pushed.
+
 ## Next (stories in `docs/backlog.md`; run `/next`)
 
-1. P2-06 Interview Coach over A2A.
-2. P2-07 Mission Control with AG-UI.
+1. P2-07 Mission Control with AG-UI.
+2. P2-08 Human approval and DOCX.
 
 ## Open questions
 
@@ -129,6 +140,11 @@
 
 ## Known issues
 
+- A run needs four services now (`make api`, `make worker`, `make mcp`, `make coach`). Without the Coach a
+  run still succeeds with `"interview": null`; only a warning in the Worker's log says so.
+- The Coach has no sign-in and listens on `127.0.0.1`. Its questions are generic: about a requirement's
+  keyword, not about the candidate. The blueprint's mock interview with scored answers is not built.
+- The Coach service does not print its own INFO lines (same cause as the API).
 - The Critic errs on the strict side: it wrongly refuses about one honest rewording in four (ADR-0011), so
   results can be thin. It refused every fake claim in the eval. Its quality is fragile to prompt wording.
 - The Tailor sometimes makes work sound bigger ("built" becomes "designed"); the Critic is what stops it.
@@ -137,7 +153,6 @@
   round, also those it already supported.
 - Reworded resume lines are in checkpoints, which are never deleted (ADR-0011 amends ADR-0009).
 - A model answer that fits no shape after one retry fails the whole run, also in the middle of a review.
-- The unsupported requirements (gaps) are in the match report only; nothing uses them until P2-06.
 - A run needs three services now (`make api`, `make worker`, `make mcp`). With the MCP server down the run
   fails at Match, about a minute in, with `Could not reach the resume tools: ConnectError`.
 - "Met" in the match report means a resume line on the same subject exists, not that the claim holds:

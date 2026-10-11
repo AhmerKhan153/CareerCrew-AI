@@ -3,10 +3,16 @@
 from opentelemetry.trace import Span, Tracer
 
 from careercrew_telemetry.genai import chat_span, embeddings_span, record_token_usage
-from careercrew_telemetry.run_scope import RUN_ID_ATTRIBUTE, SAFETY_FLAGGED_ATTRIBUTE, run_scope
+from careercrew_telemetry.run_scope import (
+    COACH_ANSWERED_ATTRIBUTE,
+    RUN_ID_ATTRIBUTE,
+    SAFETY_FLAGGED_ATTRIBUTE,
+    run_scope,
+)
 from careercrew_telemetry.setup import Telemetry, setup_telemetry
 
 __all__ = [
+    "COACH_ANSWERED_ATTRIBUTE",
     "RUN_ID_ATTRIBUTE",
     "SAFETY_FLAGGED_ATTRIBUTE",
     "Span",

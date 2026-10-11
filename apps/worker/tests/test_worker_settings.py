@@ -115,3 +115,14 @@ def test_a_lowest_match_score_outside_zero_to_one_fails_at_startup(score: str) -
 def test_the_critic_may_not_be_the_tailors_own_model(critic: str) -> None:
     with pytest.raises(ValueError, match="MODEL_CRITIC must not be the same model"):
         load_settings({"MODEL_TAILOR": "qwen3:4b", "MODEL_CRITIC": critic})
+
+
+def test_the_coach_step_settings_default_to_the_local_stack_and_come_from_the_environment() -> None:
+    assert load_settings({}).coach_url == "http://127.0.0.1:8003"
+    assert load_settings({}).coach_timeout_seconds == 300.0
+
+    settings = load_settings({"COACH_URL": "https://coach.test/", "COACH_TIMEOUT_SECONDS": "20"})
+
+    assert (settings.coach_url, settings.coach_timeout_seconds) == ("https://coach.test", 20.0)
+    with pytest.raises(ValueError, match="COACH_TIMEOUT_SECONDS"):
+        load_settings({"COACH_TIMEOUT_SECONDS": "soon"})

@@ -12,8 +12,10 @@ import pytest
 
 from careercrew_agents import ModelInfo, ReaderAgent, ReaderPrompt, load_prompt
 from careercrew_contracts import (
+    CoachRequest,
     CriticVerdict,
     Importance,
+    InterviewQuestions,
     JobRequirements,
     MatchReport,
     RunRequest,
@@ -22,8 +24,7 @@ from careercrew_contracts import (
     SafetyVerdict,
     TailoredResume,
 )
-from careercrew_models import open_model_client
-from careercrew_worker.model import agent_chat_client
+from careercrew_models import agent_chat_client, open_model_client
 from careercrew_worker.processor import process_run
 from careercrew_worker.safety import LlamaGuardSafetyCheck
 from careercrew_worker.settings import load_settings
@@ -211,6 +212,10 @@ def test_a_flagged_posting_goes_through_the_whole_worker_path_and_succeeds() -> 
                 run_id=draft.run_id, resume_id=draft.resume_id, round=draft.round, approved=True
             )
 
+    class NoCoach:
+        async def questions(self, request: CoachRequest) -> InterviewQuestions:
+            return InterviewQuestions(run_id=request.run_id)
+
     class RecordingSafety(LlamaGuardSafetyCheck):
         verdict: SafetyVerdict | None = None
 
@@ -233,7 +238,15 @@ def test_a_flagged_posting_goes_through_the_whole_worker_path_and_succeeds() -> 
                 reasoning_effort=settings.model_reasoning_effort,
             )
             await process_run(
-                run, safety, reader, NoResume(), NoMatch(), NoTailor(), NoCritic(), MemoryStore()
+                run,
+                safety,
+                reader,
+                NoResume(),
+                NoMatch(),
+                NoTailor(),
+                NoCritic(),
+                NoCoach(),
+                MemoryStore(),
             )
             return safety.verdict
 

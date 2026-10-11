@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "The OpenAI-compatible model client shared by CareerCrew services: Ollama locally, Foundry in Azure."
 requires-python = ">=3.12"
 dependencies = [
+  "agent-framework-core>=1.20,<2",
+  "agent-framework-openai>=1.15,<2",
   "careercrew-ports",
   "careercrew-telemetry",
   "httpx2>=2.13",

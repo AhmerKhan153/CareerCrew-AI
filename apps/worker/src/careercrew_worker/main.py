@@ -36,16 +36,17 @@ from careercrew_contracts import RunRequest, RunState, RunStatus
 from careercrew_dapr import DaprFileStore, DaprRunStateStore
 from careercrew_dapr.checkpoints import DaprCheckpointStorage
 from careercrew_documentdb import resume_store_from_secret
-from careercrew_models import OpenAIEmbedder, open_model_client
+from careercrew_models import OpenAIEmbedder, agent_chat_client, open_model_client
 from careercrew_ports import (
     CheckpointStoreError,
+    Coach,
     RunStateError,
     RunStateStore,
     SafetyCheck,
 )
 from careercrew_telemetry import Telemetry, run_scope, setup_telemetry
+from careercrew_worker.coach import A2ACoach
 from careercrew_worker.documents import DoclingDocumentReader
-from careercrew_worker.model import agent_chat_client
 from careercrew_worker.processor import process_run
 from careercrew_worker.resume_tools import McpResumeTools
 from careercrew_worker.safety import LlamaGuardSafetyCheck
@@ -108,6 +109,7 @@ async def handle_run(request: Request) -> dict[str, str]:
                 state.matcher,
                 state.tailor,
                 state.critic,
+                state.coach,
                 state.run_states,
                 state.checkpoints(delivery.data.run_id),
                 telemetry.tracer("careercrew_worker.workflow"),
@@ -169,8 +171,13 @@ async def _adapters_lifespan(app: FastAPI) -> AsyncIterator[None]:
                 base_url=settings.model_base_url, timeout_seconds=settings.model_timeout_seconds
             ) as models,
             AsyncExitStack() as connections,
+            httpx.AsyncClient(timeout=settings.coach_timeout_seconds) as coach_http,
         ):
             telemetry.instrument_client(dapr)
+            # Instrumented, so the Coach's spans join the run's trace. Nothing is sent until a
+            # run reaches the Coach step.
+            telemetry.instrument_client(coach_http)
+            app.state.coach = A2ACoach(coach_http, settings.coach_url)
             app.state.run_states = DaprRunStateStore(dapr, settings.statestore)
             app.state.checkpoints = lambda run_id: DaprCheckpointStorage(
                 dapr, settings.statestore, run_id, CHECKPOINT_CONTRACTS
@@ -256,19 +263,20 @@ def create_app(
     matcher: Matcher | None = None,
     tailor: Tailor | None = None,
     critic: Critic | None = None,
+    coach: Coach | None = None,
     run_states: RunStateStore | None = None,
     settings: Settings | None = None,
     telemetry: Telemetry | None = None,
     checkpoints: CheckpointsForRun | None = None,
 ) -> FastAPI:
-    """Build the app. Pass all seven fakes in tests; otherwise the real adapters are used.
+    """Build the app. Pass all eight fakes in tests; otherwise the real adapters are used.
 
     `settings` default to the process environment. So does `telemetry` with the real adapters;
     with fakes it defaults to off. `checkpoints` is used with the fakes only and defaults to
     checkpoints kept in memory, which are gone when the run ends.
     """
     title = "CareerCrew Worker"
-    fakes = (reader, safety, profiler, matcher, tailor, critic, run_states)
+    fakes = (reader, safety, profiler, matcher, tailor, critic, coach, run_states)
     if all(fake is None for fake in fakes):
         telemetry = telemetry or setup_telemetry(SERVICE_NAME)
         app = FastAPI(
@@ -276,8 +284,8 @@ def create_app(
         )
     elif any(fake is None for fake in fakes):
         raise ValueError(
-            "Pass all of `reader`, `safety`, `profiler`, `matcher`, `tailor`, `critic` and "
-            "`run_states`, or none"
+            "Pass all of `reader`, `safety`, `profiler`, `matcher`, `tailor`, `critic`, `coach` "
+            "and `run_states`, or none"
         )
     else:
         telemetry = telemetry or Telemetry.disabled()
@@ -288,6 +296,7 @@ def create_app(
         app.state.matcher = matcher
         app.state.tailor = tailor
         app.state.critic = critic
+        app.state.coach = coach
         app.state.run_states = run_states
         app.state.checkpoints = checkpoints or (lambda _run_id: in_memory_checkpoints())
     app.state.telemetry = telemetry

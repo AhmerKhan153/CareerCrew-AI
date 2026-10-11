@@ -14,12 +14,15 @@ from careercrew_agents import (
     ResumeTailor,
 )
 from careercrew_contracts import (
+    CoachRequest,
     CriticVerdict,
     Importance,
+    InterviewQuestions,
     JobRequirement,
     JobRequirements,
     MatchReport,
     RunRequest,
+    RunResult,
     RunState,
     RunStatus,
     SafetyVerdict,
@@ -28,6 +31,7 @@ from careercrew_contracts import (
 from careercrew_dapr import DaprRunStateStore
 from careercrew_dapr.checkpoints import DaprCheckpointStorage
 from careercrew_ports import RunStateError, RunStateStore
+from careercrew_worker.coach import A2ACoach
 from careercrew_worker.main import create_app
 from careercrew_worker.safety import LlamaGuardSafetyCheck
 from careercrew_worker.settings import load_settings
@@ -39,7 +43,11 @@ REQUIREMENTS = JobRequirements(
     role_title="Cloud AI Engineer",
     requirements=[JobRequirement(requirement="Python", importance=Importance.MUST)],
 )
-RESULT = TailoredResume(run_id=RUN.run_id, resume_id="resume-1", round=1).model_dump_json()
+RESULT = RunResult(
+    run_id=RUN.run_id,
+    resume=TailoredResume(run_id=RUN.run_id, resume_id="resume-1", round=1),
+    interview=InterviewQuestions(run_id=RUN.run_id),
+).model_dump_json()
 
 
 class FakeModel:
@@ -115,6 +123,13 @@ class FakeCritic:
         )
 
 
+class FakeCoach:
+    """Stands in for the Interview Coach: no questions."""
+
+    async def questions(self, request: CoachRequest) -> InterviewQuestions:
+        return InterviewQuestions(run_id=request.run_id)
+
+
 class FakeStore:
     def __init__(self) -> None:
         self.states: dict[str, RunState] = {}
@@ -150,6 +165,7 @@ def _app(model: Reader, run_states: RunStateStore, env: dict[str, str] | None = 
         matcher=FakeMatcher(),
         tailor=FakeTailor(),
         critic=FakeCritic(),
+        coach=FakeCoach(),
         run_states=run_states,
         settings=load_settings(env or {}),
     )
@@ -331,6 +347,7 @@ def test_default_app_wires_the_adapters_from_the_environment(
         matcher = app.state.matcher
         tailor = app.state.tailor
         critic = app.state.critic
+        coach = app.state.coach
         checkpoints = app.state.checkpoints(RUN.run_id)
 
     assert isinstance(checkpoints, DaprCheckpointStorage)
@@ -348,6 +365,8 @@ def test_default_app_wires_the_adapters_from_the_environment(
     assert isinstance(matcher, ResumeMatcher)
     assert isinstance(tailor, ResumeTailor)
     assert isinstance(critic, ResumeCritic)
+    # Nor to the Interview Coach until a run reaches its last step.
+    assert isinstance(coach, A2ACoach)
     # Each agent gets its own model: the Critic's must not be the Tailor's.
     assert (reader.model.name, tailor.model.name, critic.model.name) == (
         "some-model",

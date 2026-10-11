@@ -1,8 +1,4 @@
-"""What an Agent Framework agent talks to, built on the shared model client.
-
-The client itself is opened by `careercrew_models`; the Reader agent gets Agent Framework's
-chat client on the same connection.
-"""
+"""What an Agent Framework agent talks to, built on the shared model client."""
 
 from agent_framework import SupportsChatGetResponse
 from agent_framework.openai import OpenAIChatCompletionClient

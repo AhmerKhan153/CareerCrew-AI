@@ -75,7 +75,7 @@ curl http://localhost:8000/runs/<run_id>
 
 The Worker's sidecar subscribes to the `runs` topic and delivers each run to the Worker over HTTP. The Worker
 runs it as an Agent Framework workflow: Reader → Profile → Match → Tailor ⇄ Critic → Approve. For now the
-first five steps do real work; Approve still asks nobody (P2-08). The Reader first asks a safety
+steps do real work, and a seventh, Coach, follows Approve; Approve still asks nobody (P2-08). The Reader first asks a safety
 model (Llama Guard) whether the posting carries hidden instructions, then a model with **no tools** lists the
 role title and requirements as `JobRequirements`. A flagged
 posting is still read (the Worker logs a warning); see ADR-0008 for why. The Worker saves `queued` → `running` → `succeeded` or `failed` in the Dapr `statestore`
@@ -99,8 +99,9 @@ The Tailor rewords the evidence lines in the posting's words, one line per model
 for each change. The Critic, a model of another family (`MODEL_CRITIC`), then compares every changed line with
 the resume's own line, which the step fetches through `get_resume_line`, and refuses a rewording that adds or
 loses a fact. Refused lines go back to the Tailor with the reason, for at most three rounds; what is still
-refused then is left out, so the resume's own line stands. The run's `result` is the tailored resume as JSON:
-the resume's ID and a change log (line number, new wording, reason) of the changes the Critic supported.
+refused then is left out, so the resume's own line stands. The run's `result` is a `RunResult` as JSON: the
+tailored resume (the resume's ID and a change log of line number, new wording and reason, for the changes the
+Critic supported) and the interview questions from the Coach (below).
 Neither agent has tools. See ADR-0011 for what was measured: the Critic refused every planted claim in the
 eval, and wrongly refuses about one honest rewording in four.
 
@@ -112,8 +113,9 @@ middle of a run and start it again: the run is delivered again and continues aft
   `MODEL_TAILOR` and `MODEL_CRITIC` (which must not be the Tailor's model); any
   OpenAI-compatible server works. `make models` pulls them and builds `careercrew-guard` from `models/careercrew-guard.Modelfile`
   (about 5 GB more; 8 GB of memory is the minimum, and Ollama keeps one model loaded at a time).
-- A run takes three to four minutes on a CPU (measured: 213 seconds with two rounds): one model call per
-  line for the Tailor and for the Critic, and Ollama swaps models between them. `make worker` sets `MODEL_REASONING_EFFORT=none` so `qwen3:4b` answers
+- A run takes about four minutes on a CPU (measured: 244 seconds with two rounds and two interview
+  questions): one model call per line for the Tailor and for the Critic, one per gap for the Coach, and
+  Ollama swaps models between them. `make worker` sets `MODEL_REASONING_EFFORT=none` so `qwen3:4b` answers
   without minutes of "thinking"; `MODEL_TIMEOUT_SECONDS` (300) limits one call.
 - Start the Worker once before posting the first run: RabbitMQ creates the queue when the Worker first
   subscribes, and drops anything published before that. Afterwards the queue keeps runs while the Worker is down.
@@ -121,9 +123,33 @@ middle of a run and start it again: the run is delivered again and continues aft
   a run's state it answers `RETRY` and Dapr delivers the run again (`components/local/resiliency.yaml`).
 - The Worker reads the database address from the Dapr `secrets` store (the secret `documentdb-uri`, in
   `secrets/local.json` locally) when the first run needs it. Only DOCX resumes can be read for now.
-- `make eval` runs the Reader, safety, Profile, Match, Tailor and Critic evals against the live models and the local
-  DocumentDB (minutes; not part of `make check`). The Profile eval needs `DOCUMENTDB_URI` exported (see
+- `make eval` runs the Reader, safety, Profile, Match, Tailor, Critic and Coach evals against the live
+  models and the local DocumentDB (minutes; not part of `make check`). The Coach eval needs `make coach`
+  running. The Profile eval needs `DOCUMENTDB_URI` exported (see
   `.env.example`); the Match eval needs `make mcp` running and the sample resume stored by one run.
+
+### Run the Interview Coach
+
+```bash
+make coach      # Interview Coach on http://localhost:8003 (needs `make up` and `make models`)
+
+curl http://localhost:8003/.well-known/agent-card.json   # its Agent Card
+```
+
+The Coach is a separate agent service that the Worker calls over A2A (Agent2Agent), an open standard for
+one agent calling another. An A2A agent publishes an **Agent Card**: a small JSON document that says who it
+is, what it can do and where to send messages. The Worker's last step reads the card, sends the run's gaps
+(the requirements the resume does not support) as one typed message, a `CoachRequest`, and gets back
+`InterviewQuestions`: one question for each gap, with what a good answer would cover. The Coach writes them
+with a model that has no tools (`MODEL_COACH`), one call per gap, at most eight gaps.
+
+- The Worker knows only the Coach's address (`COACH_URL`) and the two contracts. How the Coach is built is
+  its own business: it could be replaced by an agent in another language.
+- The Coach is optional for a run. If it is down or answers with something else, the run still succeeds
+  with the tailored resume and `"interview": null`, and the Worker logs `no interview questions: ...`.
+- The Worker treats the answer as input from outside: it must be for the same run, and a question about
+  something that was not asked is dropped. The questions are model output: untrusted text.
+- It needs no Dapr sidecar: it keeps no state and reads no secret. There is no sign-in yet (Phase 3).
 
 ### Run the MCP server
 
@@ -181,7 +207,7 @@ packages/dapr/          Dapr adapters shared by the services (sidecar HTTP API)
 packages/models/        the OpenAI-compatible model client and the embedder, shared by the services
 packages/documentdb/    MongoDB API adapter: resume lines and vector search (`pymongo`)
 packages/agents/        the tailoring workflow and its steps; prompts as versioned files
-apps/                   api, worker, coach, mcp, web  (built in Phases 1-2)
+apps/                   api, worker, mcp, coach (web comes in P2-07)
 components/             Dapr components: local/ and azure/
 models/                 Ollama model files (the safety model's policy)
 infra/                  Bicep modules (Phase 3)

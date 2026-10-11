@@ -17,12 +17,15 @@ from fastapi.testclient import TestClient
 
 from careercrew_agents import CHECKPOINT_CONTRACTS, CheckpointStorage
 from careercrew_contracts import (
+    CoachRequest,
     CriticVerdict,
     Importance,
+    InterviewQuestions,
     JobRequirement,
     JobRequirements,
     MatchReport,
     RunRequest,
+    RunResult,
     RunState,
     RunStatus,
     SafetyVerdict,
@@ -40,7 +43,11 @@ REQUIREMENTS = JobRequirements(
     role_title="Cloud AI Engineer",
     requirements=[JobRequirement(requirement="Python", importance=Importance.MUST)],
 )
-RESULT = TailoredResume(run_id=RUN.run_id, resume_id="resume-1", round=1).model_dump_json()
+RESULT = RunResult(
+    run_id=RUN.run_id,
+    resume=TailoredResume(run_id=RUN.run_id, resume_id="resume-1", round=1),
+    interview=InterviewQuestions(run_id=RUN.run_id),
+).model_dump_json()
 STATE_PATH = "/v1.0/state/statestore"
 # One checkpoint when the run starts, then one after each step: the third is Profile's.
 AFTER_PROFILE = 3
@@ -123,6 +130,13 @@ class FakeCritic:
         )
 
 
+class FakeCoach:
+    """Stands in for the Interview Coach: no questions."""
+
+    async def questions(self, request: CoachRequest) -> InterviewQuestions:
+        return InterviewQuestions(run_id=request.run_id)
+
+
 class FakeStore:
     def __init__(self) -> None:
         self.saved: list[RunState] = []
@@ -177,6 +191,7 @@ def _worker(model: FakeModel, run_states: FakeStore, dapr: FakeDaprState) -> Fas
         matcher=FakeMatcher(),
         tailor=FakeTailor(),
         critic=FakeCritic(),
+        coach=FakeCoach(),
         run_states=run_states,
         settings=load_settings({}),
         checkpoints=dapr.checkpoints,
@@ -205,6 +220,7 @@ def test_a_worker_killed_mid_run_resumes_from_the_last_checkpoint_after_a_restar
                 FakeMatcher(),
                 FakeTailor(),
                 FakeCritic(),
+                FakeCoach(),
                 run_states,
                 dapr.checkpoints(RUN.run_id),
             )
@@ -239,6 +255,7 @@ def test_a_worker_killed_during_the_first_step_reads_the_run_back_from_the_store
                 FakeMatcher(),
                 FakeTailor(),
                 FakeCritic(),
+                FakeCoach(),
                 run_states,
                 dapr.checkpoints(RUN.run_id),
             )
@@ -266,6 +283,7 @@ def test_a_checkpoint_that_is_no_longer_valid_starts_the_run_again(
                 FakeMatcher(),
                 FakeTailor(),
                 FakeCritic(),
+                FakeCoach(),
                 run_states,
                 dapr.checkpoints(RUN.run_id),
             )
@@ -292,8 +310,8 @@ def test_every_step_leaves_a_checkpoint_in_the_state_store() -> None:
     assert _deliver(_worker(FakeModel(), FakeStore(), dapr)) == {"status": "SUCCESS"}
 
     index = dapr.values[f"checkpoints:{RUN.run_id}"]
-    # The start of the run, then Reader, Profile, Match, Tailor, Critic and Approve.
-    assert len(index) == 7
+    # The start of the run, then Reader, Profile, Match, Tailor, Critic, Approve and Coach.
+    assert len(index) == 8
     for entry in index:
         assert f"checkpoint:{RUN.run_id}:{entry['checkpoint_id']}" in dapr.values
     assert "__pickled__" not in json.dumps(dapr.values)
@@ -313,6 +331,7 @@ def test_a_worker_killed_after_the_last_step_still_saves_the_result() -> None:
                 FakeMatcher(),
                 FakeTailor(),
                 FakeCritic(),
+                FakeCoach(),
                 run_states,
                 dapr.checkpoints(RUN.run_id),
             )

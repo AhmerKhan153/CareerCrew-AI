@@ -208,7 +208,7 @@ them for one run.
 | Folder | What it is for |
 | --- | --- |
 | `apps/api` | The API program |
-| `apps/worker` | The Worker program, including the two classes that call Ollama (`model.py`, `safety.py`) |
+| `apps/worker` | The Worker program, including the class that asks the safety model (`safety.py`) |
 | `packages/contracts` | The shapes of every message and stored value, as Pydantic models |
 | `packages/ports` | Interfaces the apps depend on, and the errors those interfaces raise |
 | `packages/dapr` | The classes that talk to the Dapr sidecar: run state and checkpoints |

@@ -15,8 +15,7 @@ import pytest
 
 from careercrew_agents import CriticAgent, CriticPrompt, ModelInfo, ResumeCritic, load_prompt
 from careercrew_contracts import ChangeLog, CriticVerdict, LineChange, LineVerdict, TailoredResume
-from careercrew_models import open_model_client
-from careercrew_worker.model import agent_chat_client
+from careercrew_models import agent_chat_client, open_model_client
 from careercrew_worker.resume_tools import McpResumeTools
 from careercrew_worker.settings import load_settings
 

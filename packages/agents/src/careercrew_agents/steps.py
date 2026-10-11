@@ -3,8 +3,9 @@
 Reader: a safety check on the posting, then the tool-less Reader agent. Profile stores the
 resume as searchable lines. Match finds the lines that support each requirement. Tailor rewords
 those lines and Critic judges each rewording, for at most `MAX_ROUNDS` rounds. Approve still
-asks nobody (P2-08). The step IDs must stay the same, because a checkpoint names the step each
-waiting message is for.
+asks nobody (P2-08). Coach asks another agent service for interview questions about the gaps.
+The step IDs must stay the same, because a checkpoint names the step each waiting message is
+for.
 """
 
 import logging
@@ -21,16 +22,25 @@ from careercrew_agents.reader import MAX_POSTING_CHARS, Reader
 from careercrew_agents.tailor import Tailor
 from careercrew_contracts import (
     ChangeLog,
+    CoachRequest,
     CriticVerdict,
+    InterviewQuestions,
     JobRequirements,
     MatchReport,
     ResumeProfile,
     RunRequest,
+    RunResult,
     SafetyVerdict,
     TailoredResume,
 )
-from careercrew_ports import SafetyCheck
-from careercrew_telemetry import SAFETY_FLAGGED_ATTRIBUTE, Span, Telemetry, Tracer
+from careercrew_ports import Coach, CoachError, SafetyCheck
+from careercrew_telemetry import (
+    COACH_ANSWERED_ATTRIBUTE,
+    SAFETY_FLAGGED_ATTRIBUTE,
+    Span,
+    Telemetry,
+    Tracer,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -195,22 +205,57 @@ class CriticStep(_Step):
 
 
 class ApproveStep(_Step):
-    """Step 6 (no human yet): end the run with the changes the Critic supported.
+    """Step 6 (no human yet): pass on the draft with only the changes the Critic supported.
 
     A change that is still refused when the rounds are used up, or that got no verdict, is
-    left out: the resume's own line stands. The result is also kept in the workflow state, so
-    the last checkpoint holds it: a run that stopped after this step, but before its result
-    was saved, can still be finished.
+    left out: the resume's own line stands.
     """
 
     STEP_ID = "approve"
 
     @handler
-    async def approve(self, verdict: CriticVerdict, ctx: WorkflowContext[Never, str]) -> None:
+    async def approve(self, verdict: CriticVerdict, ctx: WorkflowContext[TailoredResume]) -> None:
         with self._span():
-            result = supported_only(_draft(ctx), verdict).model_dump_json()
+            await ctx.send_message(supported_only(_draft(ctx), verdict))
+
+
+class CoachStep(_Step):
+    """Step 7: ask the Interview Coach about the gaps, and end the run with both results.
+
+    The tailored resume is what the run is for, so a Coach that cannot be asked does not fail
+    it: the result then carries no interview. The result is also kept in the workflow state,
+    so the last checkpoint holds it: a run that stopped after this step, but before its result
+    was saved, can still be finished.
+    """
+
+    STEP_ID = "coach"
+
+    def __init__(self, coach: Coach, tracer: Tracer | None = None) -> None:
+        super().__init__(tracer)
+        self._coach = coach
+
+    @handler
+    async def coach(self, resume: TailoredResume, ctx: WorkflowContext[Never, str]) -> None:
+        with self._span() as span:
+            interview = await self._interview(ctx)
+            span.set_attribute(COACH_ANSWERED_ATTRIBUTE, interview is not None)
+            result = RunResult(
+                run_id=resume.run_id, resume=resume, interview=interview
+            ).model_dump_json()
             ctx.set_state(RESULT_KEY, result)
             await ctx.yield_output(result)
+
+    async def _interview(self, ctx: WorkflowContext[Never, str]) -> InterviewQuestions | None:
+        requirements = _requirements(ctx)
+        report = MatchReport.model_validate_json(_text_state(ctx.get_state(REPORT_KEY), REPORT_KEY))
+        request = CoachRequest(
+            run_id=requirements.run_id, role_title=requirements.role_title[:200], gaps=report.gaps
+        )
+        try:
+            return await self._coach.questions(request)
+        except CoachError as exc:
+            logger.warning("Run %s: no interview questions: %s", requirements.run_id, exc)
+            return None
 
 
 def supported_only(draft: TailoredResume, verdict: CriticVerdict) -> TailoredResume:
@@ -250,7 +295,7 @@ def needs_another_round(verdict: CriticVerdict) -> bool:
 
 @dataclass(frozen=True)
 class Steps:
-    """The six steps of one workflow. Build a new set for every run."""
+    """The seven steps of one workflow. Build a new set for every run."""
 
     reader: Executor
     profile: Executor
@@ -258,6 +303,7 @@ class Steps:
     tailor: Executor
     critic: Executor
     approve: Executor
+    coach: Executor
 
 
 def default_steps(
@@ -267,6 +313,7 @@ def default_steps(
     matcher: Matcher,
     tailor: Tailor,
     critic: Critic,
+    coach: Coach,
     tracer: Tracer | None = None,
 ) -> Steps:
     return Steps(
@@ -276,6 +323,7 @@ def default_steps(
         tailor=TailorStep(tailor, tracer),
         critic=CriticStep(critic, tracer),
         approve=ApproveStep(tracer),
+        coach=CoachStep(coach, tracer),
     )
 
 

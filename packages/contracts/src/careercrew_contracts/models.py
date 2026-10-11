@@ -208,6 +208,47 @@ class CriticVerdict(_Contract):
         return self
 
 
+class CoachRequest(_Contract):
+    """What the Worker sends the Interview Coach: the requirements the resume does not support."""
+
+    schema_version: Literal["1"] = "1"
+    run_id: str
+    role_title: str = Field(max_length=200, description="Model output; untrusted text.")
+    gaps: list[JobRequirement] = Field(default_factory=list, max_length=40)
+
+
+class InterviewQuestion(_Contract):
+    """One question the Coach would ask about a gap. Model output: untrusted text."""
+
+    gap: str = Field(min_length=1, description="The requirement the question is about.")
+    question: str = Field(min_length=1, max_length=500, pattern=r"^[^\r\n]+$")
+    listen_for: str = Field(
+        default="",
+        max_length=500,
+        pattern=r"^[^\r\n]*$",
+        description="What a good answer would cover; one line.",
+    )
+
+
+class InterviewQuestions(_Contract):
+    """What the Interview Coach answers: questions for the gaps of one run."""
+
+    schema_version: Literal["1"] = "1"
+    run_id: str
+    questions: list[InterviewQuestion] = Field(default_factory=list, max_length=40)
+
+
+class RunResult(_Contract):
+    """What a finished run leaves in `RunState.result`, as JSON."""
+
+    schema_version: Literal["1"] = "1"
+    run_id: str
+    resume: TailoredResume
+    interview: InterviewQuestions | None = Field(
+        default=None, description="None when the Coach could not be asked."
+    )
+
+
 def _require_distinct_lines(numbers: list[int]) -> None:
     """Two entries for one line would leave open which of them counts."""
     if len(set(numbers)) != len(numbers):

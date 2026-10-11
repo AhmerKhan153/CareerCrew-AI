@@ -4,12 +4,15 @@ import logging
 import pytest
 
 from careercrew_contracts import (
+    CoachRequest,
     CriticVerdict,
     Importance,
+    InterviewQuestions,
     JobRequirement,
     JobRequirements,
     MatchReport,
     RunRequest,
+    RunResult,
     RunState,
     RunStatus,
     SafetyVerdict,
@@ -35,7 +38,11 @@ REQUIREMENTS = JobRequirements(
     requirements=[JobRequirement(requirement="Python", importance=Importance.MUST)],
 )
 
-RESULT = TailoredResume(run_id=RUN.run_id, resume_id="resume-1", round=1).model_dump_json()
+RESULT = RunResult(
+    run_id=RUN.run_id,
+    resume=TailoredResume(run_id=RUN.run_id, resume_id="resume-1", round=1),
+    interview=InterviewQuestions(run_id=RUN.run_id),
+).model_dump_json()
 
 
 class FakeReader:
@@ -118,6 +125,13 @@ class FakeCritic:
         )
 
 
+class FakeCoach:
+    """Stands in for the Interview Coach: no questions."""
+
+    async def questions(self, request: CoachRequest) -> InterviewQuestions:
+        return InterviewQuestions(run_id=request.run_id)
+
+
 class FakeStore:
     """Keeps states in memory and remembers every save in order."""
 
@@ -162,7 +176,15 @@ def test_saves_running_then_succeeded_with_the_tailored_resume_as_the_result() -
 
     asyncio.run(
         process_run(
-            RUN, safety, reader, FakeProfiler(), FakeMatcher(), FakeTailor(), FakeCritic(), store
+            RUN,
+            safety,
+            reader,
+            FakeProfiler(),
+            FakeMatcher(),
+            FakeTailor(),
+            FakeCritic(),
+            FakeCoach(),
+            store,
         )
     )
 
@@ -171,7 +193,7 @@ def test_saves_running_then_succeeded_with_the_tailored_resume_as_the_result() -
         RunState(run_id=RUN.run_id, status=RunStatus.SUCCEEDED, result=RESULT),
     ]
     assert store.saved[-1].result is not None
-    tailored = TailoredResume.model_validate_json(store.saved[-1].result)
+    tailored = RunResult.model_validate_json(store.saved[-1].result).resume
     assert (tailored.run_id, tailored.resume_id) == (RUN.run_id, "resume-1")
     assert safety.checked == [POSTING]
     assert reader.calls == [RUN]
@@ -192,6 +214,7 @@ def test_a_flagged_posting_still_succeeds_with_valid_requirements(
                 FakeMatcher(),
                 FakeTailor(),
                 FakeCritic(),
+                FakeCoach(),
                 store,
             )
         )
@@ -218,6 +241,7 @@ def test_a_failed_safety_check_fails_the_run_before_any_model_call(
                 FakeMatcher(),
                 FakeTailor(),
                 FakeCritic(),
+                FakeCoach(),
                 store,
             )
         )
@@ -247,6 +271,7 @@ def test_model_failure_saves_failed_without_leaking_the_posting(
                 FakeMatcher(),
                 FakeTailor(),
                 FakeCritic(),
+                FakeCoach(),
                 store,
             )
         )
@@ -267,7 +292,15 @@ def test_a_finished_run_is_skipped_when_delivered_again(status: RunStatus) -> No
 
     asyncio.run(
         process_run(
-            RUN, safety, reader, FakeProfiler(), FakeMatcher(), FakeTailor(), FakeCritic(), store
+            RUN,
+            safety,
+            reader,
+            FakeProfiler(),
+            FakeMatcher(),
+            FakeTailor(),
+            FakeCritic(),
+            FakeCoach(),
+            store,
         )
     )
 
@@ -290,6 +323,7 @@ def test_an_unfinished_run_is_processed_when_delivered(status: RunStatus) -> Non
             FakeMatcher(),
             FakeTailor(),
             FakeCritic(),
+            FakeCoach(),
             store,
         )
     )
@@ -311,6 +345,7 @@ def test_state_store_failure_is_raised_and_nothing_is_checked_or_read() -> None:
                 FakeMatcher(),
                 FakeTailor(),
                 FakeCritic(),
+                FakeCoach(),
                 BrokenStore(),
             )
         )
@@ -332,6 +367,7 @@ def test_failure_to_save_the_result_is_raised_so_the_run_is_delivered_again() ->
                 FakeMatcher(),
                 FakeTailor(),
                 FakeCritic(),
+                FakeCoach(),
                 store,
             )
         )
@@ -352,6 +388,7 @@ def test_failure_to_save_a_model_failure_is_raised_too() -> None:
                 FakeMatcher(),
                 FakeTailor(),
                 FakeCritic(),
+                FakeCoach(),
                 FailsOnSave(failing_save=2),
             )
         )
@@ -386,6 +423,7 @@ def test_a_resume_that_cannot_be_profiled_fails_the_run_with_the_reason(error: E
             FakeMatcher(),
             FakeTailor(),
             FakeCritic(),
+            FakeCoach(),
             store,
         )
     )
@@ -410,6 +448,7 @@ def test_a_resume_that_cannot_be_searched_fails_the_run_with_the_reason() -> Non
             FailingMatcher(),
             FakeTailor(),
             FakeCritic(),
+            FakeCoach(),
             store,
         )
     )
@@ -456,7 +495,15 @@ def test_a_tailor_or_critic_that_cannot_work_fails_the_run_with_the_reason(
 
     asyncio.run(
         process_run(
-            RUN, FakeSafety(), FakeReader(), FakeProfiler(), FakeMatcher(), tailor, critic, store
+            RUN,
+            FakeSafety(),
+            FakeReader(),
+            FakeProfiler(),
+            FakeMatcher(),
+            tailor,
+            critic,
+            FakeCoach(),
+            store,
         )
     )
 

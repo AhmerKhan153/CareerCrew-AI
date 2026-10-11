@@ -1,0 +1,25 @@
+{
+  "id": "chatcmpl-13",
+  "object": "chat.completion",
+  "created": 1791717735,
+  "model": "qwen3:4b",
+  "system_fingerprint": "fp_ollama",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "{\n  \"question\": \"Tell me about a time when you used Terraform to manage infrastructure as code, how did you approach it and what challenges did you face?\",\n  \"listen_for\": \"The candidate should demonstrate experience with Terraform, including their approach to infrastructure as code, specific challenges they encountered, and how they resolved them.\"\n}"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 282,
+    "prompt_tokens_details": {
+      "cached_tokens": 239
+    },
+    "completion_tokens": 70,
+    "total_tokens": 352
+  }
+}
