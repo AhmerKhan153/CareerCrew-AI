@@ -159,7 +159,7 @@ whole trace visible.
 - **Refs:** ADR-0012
 
 ### P2-07 · Mission Control with AG-UI
-- **Status:** todo
+- **Status:** in-progress
 - **Story:** As a user, I watch every step of my run live.
 - **Acceptance criteria:**
   - [ ] Every workflow step emits AG-UI events; the API streams them over SSE
