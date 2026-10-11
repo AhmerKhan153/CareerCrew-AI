@@ -22,10 +22,14 @@ from careercrew_agents import (
     run_tailoring,
     supported_only,
 )
+from careercrew_agents.steps import CoachStep
 from careercrew_contracts import (
     ChangeLog,
+    CoachRequest,
     CriticVerdict,
     Importance,
+    InterviewQuestion,
+    InterviewQuestions,
     JobRequirement,
     JobRequirements,
     LineChange,
@@ -35,12 +39,14 @@ from careercrew_contracts import (
     RequirementMatch,
     ResumeProfile,
     RunRequest,
+    RunResult,
     SafetyVerdict,
     TailoredResume,
 )
 from careercrew_ports import (
     ChatModelError,
     CheckpointStoreError,
+    CoachError,
     ResumeToolsError,
     SafetyCheckError,
 )
@@ -54,7 +60,11 @@ REQUIREMENTS = JobRequirements(
     role_title="Cloud AI Engineer",
     requirements=[JobRequirement(requirement="Python", importance=Importance.MUST)],
 )
-RESULT = TailoredResume(run_id=RUN.run_id, resume_id="resume-1", round=1).model_dump_json()
+RESULT = RunResult(
+    run_id=RUN.run_id,
+    resume=TailoredResume(run_id=RUN.run_id, resume_id="resume-1", round=1),
+    interview=InterviewQuestions(run_id=RUN.run_id),
+).model_dump_json()
 # What a run ends with when the fake Critic approves in round 3 at the earliest.
 RESULT_ROUND_3 = RESULT.replace('"round":1', '"round":3')
 ALL_STEPS = [
@@ -149,6 +159,13 @@ class FakeCritic:
         )
 
 
+class FakeCoach:
+    """Stands in for the Interview Coach: no questions."""
+
+    async def questions(self, request: CoachRequest) -> InterviewQuestions:
+        return InterviewQuestions(run_id=request.run_id)
+
+
 class WorkerKilled(BaseException):
     """Stands in for the process dying. Not an `Exception`: nothing may catch and handle it."""
 
@@ -204,6 +221,7 @@ def _steps(
         matcher or FakeMatcher(),
         tailor or FakeTailor(),
         FakeCritic(),
+        FakeCoach(),
         tracer,
     )
     return dataclasses.replace(steps, **replaced)
@@ -220,7 +238,7 @@ def test_a_run_visits_every_step_in_order_and_returns_the_result() -> None:
 
     assert asyncio.run(run()) == RESULT
     finished = spans.get_finished_spans()
-    assert [span.name for span in finished] == [*ALL_STEPS, "step approve"]
+    assert [span.name for span in finished] == [*ALL_STEPS, "step approve", "step coach"]
     for span in finished:
         assert span.attributes is not None
         assert span.attributes[RUN_ID_ATTRIBUTE] == RUN.run_id
@@ -240,6 +258,7 @@ def test_a_rejected_draft_goes_back_to_the_tailor() -> None:
         "step tailor",
         "step critic",
         "step approve",
+        "step coach",
     ]
 
 
@@ -269,7 +288,7 @@ def test_the_loop_stops_after_the_last_round_even_without_approval() -> None:
     names = [span.name for span in spans.get_finished_spans()]
     assert result == RESULT_ROUND_3
     assert names.count("step tailor") == names.count("step critic") == MAX_ROUNDS
-    assert names[-1] == "step approve"
+    assert names[-2:] == ["step approve", "step coach"]
 
 
 def test_an_interrupted_run_resumes_from_its_last_checkpoint(
@@ -296,6 +315,7 @@ def test_an_interrupted_run_resumes_from_its_last_checkpoint(
         "step tailor",
         "step critic",
         "step approve",
+        "step coach",
     ]
     assert f"Run {RUN.run_id}: resuming from the checkpoint after profile" in caplog.text
 
@@ -383,6 +403,7 @@ def test_a_run_killed_inside_the_tailor_critic_loop_resumes_in_the_same_round() 
         "step tailor",
         "step critic",
         "step approve",
+        "step coach",
     ]
 
 
@@ -619,9 +640,8 @@ class StrictCritic:
 
 def _tailored(tailor: ScriptedTailor) -> TailoredResume:
     steps = _steps(FakeModel(), tailor=tailor, critic=CriticStep(StrictCritic()))
-    return TailoredResume.model_validate_json(
-        asyncio.run(run_tailoring(RUN, steps, InMemoryCheckpointStorage()))
-    )
+    result = asyncio.run(run_tailoring(RUN, steps, InMemoryCheckpointStorage()))
+    return RunResult.model_validate_json(result).resume
 
 
 def _judged(*supported: bool, round_: int = 1, resume_id: str = "resume-1") -> CriticVerdict:
@@ -705,7 +725,7 @@ def test_a_run_killed_between_the_rounds_still_has_its_draft_and_match_report() 
     assert restarted.first == []
     [(report, previous, _)] = restarted.next
     assert (report.resume_id, previous.change_log.changes) == ("resume-1", [GOOD, BAD])
-    assert TailoredResume.model_validate_json(result).change_log.changes == [GOOD, BETTER]
+    assert RunResult.model_validate_json(result).resume.change_log.changes == [GOOD, BETTER]
 
 
 def test_the_profile_step_sends_on_the_resume_id_and_no_resume_text() -> None:
@@ -720,3 +740,67 @@ def test_the_profile_step_sends_on_the_resume_id_and_no_resume_text() -> None:
     assert message.data == ResumeProfile(
         run_id=RUN.run_id, resume_file=RUN.resume_file, resume_id="resume-1"
     )
+
+
+class RecordingCoach:
+    """Remembers what it was asked and answers with one question, or fails with `error`."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.asked: list[CoachRequest] = []
+        self._error = error
+
+    async def questions(self, request: CoachRequest) -> InterviewQuestions:
+        self.asked.append(request)
+        if self._error is not None:
+            raise self._error
+        question = InterviewQuestion(gap="Python", question="How have you used Python?")
+        return InterviewQuestions(run_id=request.run_id, questions=[question])
+
+
+def _with_coach(coach: RecordingCoach, tracer: Tracer | None = None) -> RunResult:
+    steps = _steps(FakeModel(), tracer, coach=CoachStep(coach, tracer))
+    result = asyncio.run(run_tailoring(RUN, steps, InMemoryCheckpointStorage()))
+    return RunResult.model_validate_json(result)
+
+
+def test_the_coach_is_asked_about_the_gaps_and_its_questions_end_up_in_the_result() -> None:
+    coach = RecordingCoach()
+
+    result = _with_coach(coach)
+
+    # The fake matcher calls every requirement a gap.
+    assert coach.asked == [
+        CoachRequest(
+            run_id=RUN.run_id, role_title="Cloud AI Engineer", gaps=REQUIREMENTS.requirements
+        )
+    ]
+    assert result.interview is not None
+    assert [question.gap for question in result.interview.questions] == ["Python"]
+    assert result.resume == TailoredResume(run_id=RUN.run_id, resume_id="resume-1", round=1)
+
+
+def test_a_coach_that_cannot_be_asked_does_not_cost_the_run_its_tailored_resume(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    telemetry, spans = in_memory_telemetry()
+    coach = RecordingCoach(CoachError("Could not ask the Coach: ConnectError"))
+
+    with caplog.at_level(logging.WARNING, logger="careercrew_agents.steps"):
+        result = _with_coach(coach, telemetry.tracer("test"))
+
+    assert result.interview is None
+    assert result.resume.resume_id == "resume-1"
+    assert "no interview questions: Could not ask the Coach: ConnectError" in caplog.text
+    [step] = [span for span in spans.get_finished_spans() if span.name == "step coach"]
+    assert step.attributes is not None
+    assert step.attributes["careercrew.coach.answered"] is False
+
+
+def test_the_coach_step_says_on_its_span_that_the_coach_answered() -> None:
+    telemetry, spans = in_memory_telemetry()
+
+    _with_coach(RecordingCoach(), telemetry.tracer("test"))
+
+    [step] = [span for span in spans.get_finished_spans() if span.name == "step coach"]
+    assert step.attributes is not None
+    assert step.attributes["careercrew.coach.answered"] is True

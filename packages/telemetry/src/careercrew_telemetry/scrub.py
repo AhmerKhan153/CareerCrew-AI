@@ -12,12 +12,17 @@ from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.trace import SpanKind, Status
 
-from careercrew_telemetry.run_scope import RUN_ID_ATTRIBUTE, SAFETY_FLAGGED_ATTRIBUTE
+from careercrew_telemetry.run_scope import (
+    COACH_ANSWERED_ATTRIBUTE,
+    RUN_ID_ATTRIBUTE,
+    SAFETY_FLAGGED_ATTRIBUTE,
+)
 
 _SAFE_ATTRIBUTES = frozenset(
     {
         RUN_ID_ATTRIBUTE,
         SAFETY_FLAGGED_ATTRIBUTE,
+        COACH_ANSWERED_ATTRIBUTE,
         "error.type",
         "http.method",
         "http.request.method",

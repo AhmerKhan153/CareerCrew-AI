@@ -1,4 +1,4 @@
-"""The tailoring workflow: Reader → Profile → Match → Tailor ⇄ Critic → Approve.
+"""The tailoring workflow: Reader → Profile → Match → Tailor ⇄ Critic → Approve → Coach.
 
 Agent Framework saves a checkpoint after every step. `run_tailoring` continues from the run's
 latest checkpoint when there is one, so a run that was interrupted does not start again.
@@ -58,7 +58,7 @@ def build_workflow(steps: Steps, checkpoints: CheckpointStorage) -> Workflow:
             name=WORKFLOW_NAME,
             start_executor=steps.reader,
             checkpoint_storage=checkpoints,
-            output_from=[steps.approve],
+            output_from=[steps.coach],
         )
         .add_edge(steps.reader, steps.profile)
         .add_edge(steps.profile, steps.match)
@@ -66,6 +66,7 @@ def build_workflow(steps: Steps, checkpoints: CheckpointStorage) -> Workflow:
         .add_edge(steps.tailor, steps.critic)
         .add_edge(steps.critic, steps.tailor, condition=needs_another_round)
         .add_edge(steps.critic, steps.approve, condition=_is_final)
+        .add_edge(steps.approve, steps.coach)
         .build()
     )
 

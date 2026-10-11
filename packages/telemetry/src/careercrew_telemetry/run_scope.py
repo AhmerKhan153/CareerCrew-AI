@@ -10,6 +10,8 @@ from opentelemetry.sdk.trace import Span, SpanProcessor
 RUN_ID_ATTRIBUTE = "run_id"
 # Whether the safety check flagged the run's input: a yes or no, never the input itself.
 SAFETY_FLAGGED_ATTRIBUTE = "careercrew.safety.flagged"
+# Whether the Interview Coach answered a run: a yes or no.
+COACH_ANSWERED_ATTRIBUTE = "careercrew.coach.answered"
 
 _RUN_ID_KEY = context.create_key("careercrew.run_id")
 # The API mints run IDs as 32 lower-case hex characters. A message from elsewhere could carry

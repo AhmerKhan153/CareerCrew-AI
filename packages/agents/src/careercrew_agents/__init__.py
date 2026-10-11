@@ -5,6 +5,7 @@ from importlib import resources
 
 from agent_framework import CheckpointStorage
 
+from careercrew_agents.coach import CoachAgent, CoachPrompt, InterviewCoach
 from careercrew_agents.critic import Critic, CriticAgent, CriticPrompt, ResumeCritic
 from careercrew_agents.match import Matcher, ResumeMatcher
 from careercrew_agents.profile import Profiler, ResumeProfiler
@@ -27,10 +28,13 @@ __all__ = [
     "WORKFLOW_NAME",
     "AgentPrompt",
     "CheckpointStorage",
+    "CoachAgent",
+    "CoachPrompt",
     "Critic",
     "CriticAgent",
     "CriticPrompt",
     "CriticStep",
+    "InterviewCoach",
     "Matcher",
     "ModelInfo",
     "Profiler",
