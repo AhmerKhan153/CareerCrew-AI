@@ -8,6 +8,7 @@ from agent_framework import CheckpointStorage
 from careercrew_agents.coach import CoachAgent, CoachPrompt, InterviewCoach
 from careercrew_agents.critic import Critic, CriticAgent, CriticPrompt, ResumeCritic
 from careercrew_agents.events import record
+from careercrew_agents.export import Exporter, NoExport, ResumeExporter, tailored_file
 from careercrew_agents.match import Matcher, ResumeMatcher
 from careercrew_agents.profile import Profiler, ResumeProfiler
 from careercrew_agents.reader import MAX_POSTING_CHARS, Reader, ReaderAgent, ReaderPrompt
@@ -19,6 +20,7 @@ from careercrew_agents.workflow import (
     WORKFLOW_NAME,
     build_workflow,
     in_memory_checkpoints,
+    resume_tailoring,
     run_tailoring,
 )
 
@@ -35,14 +37,17 @@ __all__ = [
     "CriticAgent",
     "CriticPrompt",
     "CriticStep",
+    "Exporter",
     "InterviewCoach",
     "Matcher",
     "ModelInfo",
+    "NoExport",
     "Profiler",
     "Reader",
     "ReaderAgent",
     "ReaderPrompt",
     "ResumeCritic",
+    "ResumeExporter",
     "ResumeMatcher",
     "ResumeProfiler",
     "ResumeTailor",
@@ -55,8 +60,10 @@ __all__ = [
     "in_memory_checkpoints",
     "load_prompt",
     "record",
+    "resume_tailoring",
     "run_tailoring",
     "supported_only",
+    "tailored_file",
 ]
 
 _NAME = re.compile(r"[a-z0-9_]+")

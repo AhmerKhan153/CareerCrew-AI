@@ -20,11 +20,14 @@ from careercrew_agents import (
     Tailor,
     default_steps,
     record,
+    resume_tailoring,
     run_tailoring,
     supported_only,
 )
 from careercrew_agents.steps import CoachStep
 from careercrew_contracts import (
+    ApprovalDecision,
+    ApprovalRequest,
     ChangeLog,
     CoachRequest,
     CriticVerdict,
@@ -242,7 +245,12 @@ def test_a_run_visits_every_step_in_order_and_returns_the_result() -> None:
 
     assert asyncio.run(run()) == RESULT
     finished = spans.get_finished_spans()
-    assert [span.name for span in finished] == [*ALL_STEPS, "step approve", "step coach"]
+    assert [span.name for span in finished] == [
+        *ALL_STEPS,
+        "step approve",
+        "step export",
+        "step coach",
+    ]
     for span in finished:
         assert span.attributes is not None
         assert span.attributes[RUN_ID_ATTRIBUTE] == RUN.run_id
@@ -262,6 +270,7 @@ def test_a_rejected_draft_goes_back_to_the_tailor() -> None:
         "step tailor",
         "step critic",
         "step approve",
+        "step export",
         "step coach",
     ]
 
@@ -292,7 +301,7 @@ def test_the_loop_stops_after_the_last_round_even_without_approval() -> None:
     names = [span.name for span in spans.get_finished_spans()]
     assert result == RESULT_ROUND_3
     assert names.count("step tailor") == names.count("step critic") == MAX_ROUNDS
-    assert names[-2:] == ["step approve", "step coach"]
+    assert names[-3:] == ["step approve", "step export", "step coach"]
 
 
 def test_an_interrupted_run_resumes_from_its_last_checkpoint(
@@ -319,6 +328,7 @@ def test_an_interrupted_run_resumes_from_its_last_checkpoint(
         "step tailor",
         "step critic",
         "step approve",
+        "step export",
         "step coach",
     ]
     assert f"Run {RUN.run_id}: resuming from the checkpoint after profile" in caplog.text
@@ -407,6 +417,7 @@ def test_a_run_killed_inside_the_tailor_critic_loop_resumes_in_the_same_round() 
         "step tailor",
         "step critic",
         "step approve",
+        "step export",
         "step coach",
     ]
 
@@ -642,10 +653,24 @@ class StrictCritic:
         )
 
 
+def _decided(checkpoints: InMemoryCheckpointStorage, steps: Steps, *rejected: int) -> RunResult:
+    """Answer the question a run stopped at, accepting everything but `rejected`."""
+    decision = ApprovalDecision(run_id=RUN.run_id, rejected_lines=list(rejected))
+    result = asyncio.run(resume_tailoring(decision, steps, checkpoints))
+    assert isinstance(result, str)
+    return RunResult.model_validate_json(result)
+
+
 def _tailored(tailor: ScriptedTailor) -> TailoredResume:
-    steps = _steps(FakeModel(), tailor=tailor, critic=CriticStep(StrictCritic()))
-    result = asyncio.run(run_tailoring(RUN, steps, InMemoryCheckpointStorage()))
-    return RunResult.model_validate_json(result).resume
+    """Run to the owner's question, accept every change, and return the tailored resume."""
+    checkpoints = InMemoryCheckpointStorage()
+
+    def steps() -> Steps:
+        return _steps(FakeModel(), tailor=tailor, critic=CriticStep(StrictCritic()))
+
+    asked = asyncio.run(run_tailoring(RUN, steps(), checkpoints))
+    assert isinstance(asked, ApprovalRequest)
+    return _decided(checkpoints, steps()).resume
 
 
 def _judged(*supported: bool, round_: int = 1, resume_id: str = "resume-1") -> CriticVerdict:
@@ -729,7 +754,12 @@ def test_a_run_killed_between_the_rounds_still_has_its_draft_and_match_report() 
     assert restarted.first == []
     [(report, previous, _)] = restarted.next
     assert (report.resume_id, previous.change_log.changes) == ("resume-1", [GOOD, BAD])
-    assert RunResult.model_validate_json(result).resume.change_log.changes == [GOOD, BETTER]
+    # The second round's draft has supported changes, so the run now waits for its owner.
+    assert isinstance(result, ApprovalRequest)
+    assert [(change.n, change.text) for change in result.changes] == [
+        (GOOD.n, GOOD.text),
+        (BETTER.n, BETTER.text),
+    ]
 
 
 def test_the_profile_step_sends_on_the_resume_id_and_no_resume_text() -> None:
@@ -859,8 +889,10 @@ def test_every_step_records_that_it_started_and_finished_in_order() -> None:
         ("step_finished", "tailor", "round 1"),
         ("step_started", "critic", "round 1"),
         ("step_finished", "critic", "round 1"),
-        ("step_started", "approve", ""),
-        ("step_finished", "approve", ""),
+        ("step_started", "approve", "asking"),
+        ("step_finished", "approve", "asking"),
+        ("step_started", "export", ""),
+        ("step_finished", "export", ""),
         ("step_started", "coach", ""),
         ("step_finished", "coach", ""),
     ]
