@@ -1,5 +1,8 @@
 # How CareerCrew works today
 
+> **Out of date.** This walk-through ends at P2-02. For the system as it is now, read
+> `docs/context/system-review.md`.
+
 > A map of the running system as it is built so far (after P2-02), for someone who has not seen the project.
 > It follows one request from start to finish and says which file does what. Update it when a story changes
 > the path a request takes. For the plan of what is still to come, see `docs/blueprint/01-how-it-works.md`.
