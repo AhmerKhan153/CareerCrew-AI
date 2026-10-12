@@ -28,6 +28,17 @@ export async function submitRun(resumeFile: string, jobPosting: string): Promise
   return accepted.run_id;
 }
 
+/** Send the owner's decision on a waiting run: every change not rejected is accepted. */
+export async function submitDecision(runId: string, rejectedLines: number[]): Promise<void> {
+  const response = await fetch(`/api/runs/${runId}/decision`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ rejected_lines: rejectedLines }),
+  });
+  if (response.status === 409) throw new Error("This run is no longer waiting for a decision.");
+  if (!response.ok) throw new Error(`The API answered ${response.status}.`);
+}
+
 export async function fetchRun(runId: string): Promise<RunState | null> {
   const response = await fetch(`/api/runs/${runId}`);
   if (response.status === 404) return null;

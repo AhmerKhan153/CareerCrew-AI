@@ -98,6 +98,23 @@ describe("applying events", () => {
     expect(view.timeline.at(-1)?.text).toBe("Run started again (attempt 2)");
   });
 
+  it("waits when the run asks for a decision and runs again when a step starts", () => {
+    const waiting = after(started, stepOn("approve", "asking"), stepOff("approve", "asking"), {
+      type: "CUSTOM",
+      name: "approval_requested",
+    });
+    const resumed = applyEvent(waiting, stepOn("approve", "decided"));
+
+    expect(waiting.status).toBe("waiting");
+    expect(waiting.timeline.at(-1)?.text).toBe("Waiting for your decision");
+    expect(isEnding({ type: "CUSTOM", name: "approval_requested" })).toBe(false);
+    expect(resumed.status).toBe("running");
+  });
+
+  it("has an export step between approve and coach", () => {
+    expect(STEPS.map((step) => step.id).slice(-3)).toEqual(["approve", "export", "coach"]);
+  });
+
   it("notes a broken stream without calling the run failed", () => {
     const view = after(started, { type: "CUSTOM", name: "stream_error" });
 

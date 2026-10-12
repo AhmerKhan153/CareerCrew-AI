@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { isRunId, watchRun } from "./api";
+import { isRunId, submitDecision, watchRun } from "./api";
 import type { RunView } from "./run";
 
 // Stands in for the browser's EventSource: the test plays the server.
@@ -100,5 +100,28 @@ describe("a run ID", () => {
     expect(isRunId(RUN_ID.toUpperCase())).toBe(false);
     expect(isRunId(`${RUN_ID}/../secrets`)).toBe(false);
     expect(isRunId("")).toBe(false);
+  });
+});
+
+describe("sending a decision", () => {
+  it("posts the rejected lines to the run's decision address", async () => {
+    const fetched = vi.fn().mockResolvedValue({ ok: true, status: 202 });
+    vi.stubGlobal("fetch", fetched);
+
+    await submitDecision(RUN_ID, [4]);
+
+    expect(fetched).toHaveBeenCalledWith(`/api/runs/${RUN_ID}/decision`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ rejected_lines: [4] }),
+    });
+  });
+
+  it("says so when the run no longer waits, or the API fails", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 409 }));
+    await expect(submitDecision(RUN_ID, [])).rejects.toThrow("no longer waiting");
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 503 }));
+    await expect(submitDecision(RUN_ID, [])).rejects.toThrow("503");
   });
 });

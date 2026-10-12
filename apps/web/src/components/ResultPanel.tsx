@@ -31,6 +31,17 @@ export function ResultPanel({ status, result }: Props) {
               ))}
             </ul>
           )}
+          {result.docxFile !== null && (
+            <p>
+              Written to <code>{result.docxFile}</code> in the file store.
+              {result.linesNotInFile.length > 0 && (
+                <span className="problem">
+                  {" "}
+                  Not found in the file and left as they were: line {result.linesNotInFile.join(", ")}.
+                </span>
+              )}
+            </p>
+          )}
           <h3>Interview questions</h3>
           {result.questions === null ? (
             <p className="muted">The Interview Coach could not be asked.</p>
