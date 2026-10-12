@@ -18,6 +18,7 @@ dependencies = [
   "mcp>=2.3,<3",   # the MCP client for the resume tools
   "openai>=3.0",
   "pydantic>=2.8",
+  "python-docx>=1.1",   # writes the tailored DOCX; already installed with Docling
   "uvicorn>=0.30",
 ]
 

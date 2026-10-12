@@ -186,6 +186,7 @@ def test_a_delivered_run_continues_the_trace_dapr_carried_and_tags_every_span() 
         "step tailor",
         "step critic",
         "step approve",
+        "step export",
         "step coach",
         "POST /runs",
     ]

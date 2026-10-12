@@ -204,21 +204,25 @@ def test_health_returns_ok() -> None:
     assert response.json() == {"status": "ok"}
 
 
-def test_subscribes_to_the_runs_topic_on_the_jobs_component() -> None:
+def test_subscribes_to_runs_and_to_decisions_on_the_jobs_component() -> None:
     client = TestClient(_app(model=FakeModel(), run_states=FakeStore()))
 
     response = client.get("/dapr/subscribe")
 
     assert response.status_code == 200
-    assert response.json() == [{"pubsubname": "jobs", "topic": "runs", "route": "/runs"}]
+    assert response.json() == [
+        {"pubsubname": "jobs", "topic": "runs", "route": "/runs"},
+        {"pubsubname": "jobs", "topic": "decisions", "route": "/decisions"},
+    ]
 
 
 def test_subscription_names_come_from_the_environment() -> None:
-    env = {"DAPR_PUBSUB": "queue", "JOBS_TOPIC": "topic"}
+    env = {"DAPR_PUBSUB": "queue", "JOBS_TOPIC": "topic", "DECISIONS_TOPIC": "answers"}
     client = TestClient(_app(model=FakeModel(), run_states=FakeStore(), env=env))
 
     assert client.get("/dapr/subscribe").json() == [
-        {"pubsubname": "queue", "topic": "topic", "route": "/runs"}
+        {"pubsubname": "queue", "topic": "topic", "route": "/runs"},
+        {"pubsubname": "queue", "topic": "answers", "route": "/decisions"},
     ]
 
 
@@ -400,3 +404,17 @@ def test_passing_only_one_dependency_is_a_mistake() -> None:
         create_app(reader=FakeModel())
     with pytest.raises(ValueError, match="all of"):
         create_app(reader=FakeModel(), safety=FakeSafety())
+
+
+def test_a_delivered_decision_that_is_not_one_is_dropped_and_an_unknown_run_skipped() -> None:
+    store = FakeStore()
+    client = TestClient(_app(model=FakeModel(), run_states=store))
+    decision = {"run_id": RUN.run_id, "rejected_lines": []}
+
+    garbage = client.post("/decisions", content=json.dumps({"data": {"run_id": "nope"}}))
+    unknown = client.post("/decisions", content=json.dumps({"data": decision}))
+
+    assert garbage.json() == {"status": "DROP"}
+    # Nobody knows this run: nothing to go on with, and nothing to deliver again.
+    assert unknown.json() == {"status": "SUCCESS"}
+    assert store.states == {}

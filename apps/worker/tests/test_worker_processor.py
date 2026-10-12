@@ -547,7 +547,7 @@ def test_a_run_is_recorded_from_its_start_through_every_step_to_its_end() -> Non
 
     kinds = [event.type for event in events.events]
     assert (kinds[0], kinds[-1]) == (RunEventType.RUN_STARTED, RunEventType.RUN_FINISHED)
-    assert kinds.count(RunEventType.STEP_STARTED) == kinds.count(RunEventType.STEP_FINISHED) == 7
+    assert kinds.count(RunEventType.STEP_STARTED) == kinds.count(RunEventType.STEP_FINISHED) == 8
 
 
 def test_a_failed_run_ends_with_an_error_event_that_gives_the_saved_reason() -> None:

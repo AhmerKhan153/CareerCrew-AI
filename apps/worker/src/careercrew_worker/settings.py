@@ -17,6 +17,7 @@ class Settings:
     dapr_base_url: str
     pubsub: str
     jobs_topic: str
+    decisions_topic: str
     statestore: str
     files: str
     secrets: str
@@ -51,6 +52,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         dapr_base_url=sidecar_base_url(source),
         pubsub=source.get("DAPR_PUBSUB", "jobs"),
         jobs_topic=source.get("JOBS_TOPIC", "runs"),
+        decisions_topic=source.get("DECISIONS_TOPIC", "decisions"),
         statestore=source.get("DAPR_STATESTORE", "statestore"),
         files=source.get("DAPR_FILES", "files"),
         secrets=source.get("DAPR_SECRETS", "secrets"),
