@@ -128,6 +128,13 @@ def test_each_event_becomes_the_ag_ui_event_of_the_same_meaning() -> None:
         "metadata": trace,
     }
     assert sent(FINISHED)["type"] == "RUN_FINISHED"
+    assert sent(_event(RunEventType.APPROVAL_REQUESTED)) == {
+        "type": "CUSTOM",
+        "name": "approval_requested",
+        "value": RUN_ID,
+        "timestamp": AT_MS,
+        "metadata": trace,
+    }
     assert sent(FAILED) == {
         "type": "RUN_ERROR",
         "message": "Could not reach the model: APITimeoutError",
