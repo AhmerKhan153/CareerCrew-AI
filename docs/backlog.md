@@ -172,12 +172,18 @@ whole trace visible.
 - **Refs:** ADR-0013
 
 ### P2-08 · Human approval and DOCX
-- **Status:** todo
+- **Status:** done
 - **Story:** As a user, I approve or reject each change before the file is made.
 - **Acceptance criteria:**
-  - [ ] Workflow pauses after the Critic and resumes on my decision
-  - [ ] Approved result saved as DOCX through the Dapr `files` binding
-  - [ ] Rejecting a line removes it from the DOCX (test)
+  - [x] Workflow pauses after the Critic and resumes on my decision
+        (Agent Framework's own pause, kept in the checkpoint; `POST /runs/{run_id}/decision`; seen live on
+        12 Oct, also from Mission Control's "Your decision" panel)
+  - [x] Approved result saved as DOCX through the Dapr `files` binding
+        (`tailored/<run_id>.docx`: the original file with the accepted lines replaced)
+  - [x] Rejecting a line removes it from the DOCX (test)
+        (`test_rejecting_a_line_keeps_the_resumes_own_wording_of_it_in_the_file`, with the real writer;
+        also checked live: the rejected wording was not in the file, the original was)
+- **Refs:** ADR-0014
 
 ---
 

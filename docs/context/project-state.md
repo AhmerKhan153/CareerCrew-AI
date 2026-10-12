@@ -3,8 +3,8 @@
 > Living file. Update it at the end of every task (`/update-state`). AI assistants read it first.
 
 **Last updated:** 2026-10-12
-**Current phase:** Phase 2 — Agents, locally (started early, 5 Oct)
-**Next milestone:** approve or reject each change, and get the result as a DOCX file (P2-08).
+**Current phase:** Phase 2 — Agents, locally: all eight stories done (12 Oct)
+**Next milestone:** Phase 3, the same app on Azure. Run `/refine-phase 3` to cut it into stories.
 
 ## Done
 
@@ -122,10 +122,22 @@
   headless browser: steps in order, 20 timeline entries, the result, a late page that replayed the run, and
   a trace link that opened the trace in the Aspire Dashboard.
 
+- **P2-08 Human approval and DOCX** (12 Oct): after the Critic a run with supported changes stops and waits
+  (`waiting_for_approval`; the `ApprovalRequest`, each change next to its original line, is the state's
+  `result`). `POST /runs/{run_id}/decision` with the rejected lines publishes an `ApprovalDecision` on a
+  second topic (`decisions`); the Worker goes on from the checkpoint (Agent Framework's `request_info`
+  pause, now stored as JSON by `DaprCheckpointStorage`). A new Export step writes the accepted changes
+  into a copy of the resume file (`tailored/<run_id>.docx`; `ResumeExporter`, `DocxResumeWriter`,
+  `FileStore.write`), then the Coach runs. `RunResult` is version 2 (file name, lines not found);
+  `CriticVerdict` is version 3 (keeps each original line). Mission Control has a "Your decision" panel.
+  ADR-0014. Verified live and in a headless browser: a run stopped with two changes, one was rejected, the
+  DOCX had the accepted wording and kept the other line's original. 651 Python tests, 29 web tests.
+  Branch `feat/p2-08-approval-docx` (on top of P2-07's branch), not pushed.
+
 ## Next (stories in `docs/backlog.md`; run `/next`)
 
-1. P2-08 Human approval and DOCX.
-2. Phase 3 (run `/refine-phase 3`).
+1. Phase 3: run `/refine-phase 3` to break it into stories.
+2. Before that: push and merge P2-07 and P2-08; see `docs/context/system-review.md` for what Azure needs.
 
 ## Open questions
 
@@ -154,6 +166,13 @@
 
 ## Known issues
 
+- Two decisions sent at the same moment can both be taken (no concurrency check on run state). A run that
+  waits across a deployment that changes the workflow cannot be continued.
+- A run that waits for approval waits forever: no timeout, no cancel. A decision published before the
+  Worker ever subscribed to `decisions` is dropped; the run then shows `running` and nothing moves.
+- The tailored DOCX is only in the file store; there is no download through the API. A line the writer
+  cannot find in the file stays unchanged and is listed in the result (`lines_not_in_file`).
+- Original text of changed lines is in checkpoints and, while a run waits, in run state (ADR-0014).
 - Mission Control has no sign-in and runs only on Vite's dev server; anyone who can reach the API and knows
   a run ID can watch the run and open any number of streams. The page's step list and result shape are hand
   copies of the Python side. The trace link assumes the Aspire Dashboard's address format (works locally).
@@ -205,7 +224,6 @@
 - Checkpoints are never deleted; the first one of a run holds the whole posting. No TTL yet (ADR-0007).
 - A checkpoint is unusable after a step class is renamed or moved, the wiring changes, or a contract changes
   shape: the run starts again from the first step (logged as a warning).
-- Checkpoints with pending requests are refused: P2-08 (human approval) must extend the checkpoint codec.
 - The checkpoint index is read and rewritten with no concurrency check (same limit as run state).
 
 - Repo lives on the Windows drive (`/mnt/c/...`), see ADR-0005: Docker bind mounts and file watching are slower.
