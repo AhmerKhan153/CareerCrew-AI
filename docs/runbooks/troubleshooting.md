@@ -152,6 +152,30 @@ To check that stored lines can be found by meaning, export `DOCUMENTDB_URI` (see
 - **Fix:** call it as `http://localhost:8002/mcp` from the same machine.
 - **Prevention:** do not open the server to a network before it has sign-in (Phase 3).
 
+### A run stays `waiting_for_approval`
+
+- **Symptom:** `GET /runs/<run_id>` keeps answering `waiting_for_approval`; nothing happens in the Worker.
+- **Cause:** by design the run waits until its owner decides (ADR-0014); there is no timeout. If a decision
+  was sent and the run still waits: `POST /runs/<id>/decision` answered 503 (the queue was down; the run was
+  put back to waiting), or 422 (a rejected line is not among the proposed ones). If the API answered 202
+  and the state is `running` but nothing moves: the Worker was not subscribed to `decisions` when the
+  decision was published (it started for the first time after P2-08, or is down), so RabbitMQ dropped or
+  holds it.
+- **Fix:** send the decision (README, "Approve the changes and get the DOCX"). A decision that was accepted
+  but lost cannot be sent again, because the run no longer counts as waiting: start `make worker` and post
+  the run again.
+- **Prevention:** start the Worker once after pulling P2-08, before the first decision, so that the
+  `worker-decisions` queue exists (same rule as for `runs`).
+
+### The DOCX is missing a change that was accepted
+
+- **Symptom:** the result's `lines_not_in_file` lists a line, and the file has the old wording there.
+- **Cause:** the writer finds a line in the file by its text. It was not found: the line is a table row or
+  was longer than 500 characters when it was stored, the parser changed its characters, or the file in the
+  store was replaced since the resume was profiled.
+- **Fix:** none automatic; edit that line by hand. The other accepted changes are in the file.
+- **Prevention:** none yet. A changed file is a new resume (its ID is the file's hash): post a new run.
+
 ### Mission Control shows nothing, or stops updating
 
 - **Symptom:** the page stays on "Waiting for the Worker", shows "The live stream stopped", or the steps do
