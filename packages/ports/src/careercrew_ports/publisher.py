@@ -2,7 +2,7 @@
 
 from typing import Protocol
 
-from careercrew_contracts import RunRequest
+from careercrew_contracts import ApprovalDecision, RunRequest
 
 
 class JobPublishError(Exception):
@@ -12,4 +12,8 @@ class JobPublishError(Exception):
 class JobPublisher(Protocol):
     async def publish(self, request: RunRequest) -> None:
         """Queue the run for the Worker, or raise `JobPublishError`."""
+        ...
+
+    async def publish_decision(self, decision: ApprovalDecision) -> None:
+        """Queue the owner's decision on a waiting run, or raise `JobPublishError`."""
         ...

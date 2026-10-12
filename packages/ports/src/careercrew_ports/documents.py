@@ -3,6 +3,7 @@
 Adapters pick the provider: Docling locally, Document Intelligence in Azure.
 """
 
+from collections.abc import Sequence
 from typing import Protocol
 
 
@@ -16,5 +17,18 @@ class DocumentReader(Protocol):
 
         `filename` only tells the format (`resume.docx`); nothing is opened by that name.
         The text is as untrusted as the file it came from.
+        """
+        ...
+
+
+class ResumeWriter(Protocol):
+    async def rewrite(
+        self, content: bytes, replacements: Sequence[tuple[str, str]]
+    ) -> tuple[bytes, list[int]]:
+        """Return a copy of the document in which each `(old, new)` line is replaced.
+
+        Everything else, layout included, stays as it is. The second value lists the positions
+        in `replacements` whose old line was not found; those are left out. Raises
+        `DocumentReadError` when the document cannot be read.
         """
         ...
