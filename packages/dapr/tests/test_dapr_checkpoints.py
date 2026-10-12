@@ -7,9 +7,20 @@ from urllib.parse import unquote
 
 import httpx
 import pytest
-from agent_framework import WorkflowCheckpoint, WorkflowCheckpointException, WorkflowMessage
+from agent_framework import (
+    WorkflowCheckpoint,
+    WorkflowCheckpointException,
+    WorkflowEvent,
+    WorkflowMessage,
+)
 
-from careercrew_contracts import RunRequest, TailoredResume
+from careercrew_contracts import (
+    ApprovalDecision,
+    ApprovalRequest,
+    ProposedChange,
+    RunRequest,
+    TailoredResume,
+)
 from careercrew_dapr.checkpoints import DaprCheckpointStorage
 from careercrew_ports import CheckpointStoreError
 
@@ -300,3 +311,128 @@ def test_keys_are_escaped_in_the_request_path() -> None:
     )
 
     assert store.requests[0].url.raw_path == f"{STATE_PATH}/checkpoints%3Aa%2Fb%20c".encode()
+
+
+ASKED = ApprovalRequest(
+    run_id=RUN_ID,
+    resume_id="9f2c",
+    changes=[ProposedChange(n=2, original="Managed migrations", text="Ran migrations", reason="r")],
+)
+
+
+def _approval_storage[T](
+    handler: Callable[[httpx.Request], httpx.Response],
+    use: Callable[[DaprCheckpointStorage], Awaitable[T]],
+    contracts: tuple[type, ...] = (ApprovalRequest, ApprovalDecision),
+) -> T:
+    async def run() -> T:
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport, base_url="http://dapr.test") as client:
+            return await use(
+                DaprCheckpointStorage(
+                    client, store="statestore", run_id=RUN_ID, contracts=contracts
+                )
+            )
+
+    return asyncio.run(run())
+
+
+def _waiting(checkpoint_id: str = "waiting") -> WorkflowCheckpoint:
+    asked = WorkflowEvent.request_info(
+        request_id="request-1",
+        source_executor_id="approve",
+        request_data=ASKED,
+        response_type=ApprovalDecision,
+    )
+    return WorkflowCheckpoint(
+        workflow_name="tailoring",
+        graph_signature_hash="abc123",
+        checkpoint_id=checkpoint_id,
+        messages={},
+        state={},
+        pending_request_info_events={"request-1": asked},
+        iteration_count=6,
+    )
+
+
+def test_a_checkpoint_of_a_run_that_waits_for_a_person_keeps_its_question() -> None:
+    store = FakeStateStore()
+
+    async def use(storage: DaprCheckpointStorage) -> WorkflowCheckpoint:
+        await storage.save(_waiting())
+        return await storage.load("waiting")
+
+    loaded = _approval_storage(store, use)
+
+    [(request_id, asked)] = loaded.pending_request_info_events.items()
+    assert (request_id, asked.request_id, asked.source_executor_id) == (
+        "request-1",
+        "request-1",
+        "approve",
+    )
+    assert asked.data == ASKED
+    assert asked.response_type is ApprovalDecision
+    # Plain JSON: no pickled bytes, and the answer's type is a name that must be registered.
+    stored = json.dumps(store.values[f"checkpoint:{RUN_ID}:waiting"])
+    assert '"__request__"' in stored and '"response_type": "ApprovalDecision"' in stored
+
+
+def test_an_answer_on_its_way_to_the_step_that_asked_keeps_its_question_too() -> None:
+    asked = _waiting().pending_request_info_events["request-1"]
+    answer = WorkflowMessage(
+        data=ApprovalDecision(run_id=RUN_ID, rejected_lines=[2]),
+        source_id="internal:request-1",
+        target_id="approve",
+        original_request_info_event=asked,
+    )
+    checkpoint = WorkflowCheckpoint(
+        workflow_name="tailoring",
+        graph_signature_hash="abc123",
+        checkpoint_id="answered",
+        messages={"internal:request-1": [answer]},
+        state={},
+        iteration_count=7,
+    )
+
+    async def use(storage: DaprCheckpointStorage) -> WorkflowCheckpoint:
+        await storage.save(checkpoint)
+        return await storage.load("answered")
+
+    [message] = _approval_storage(FakeStateStore(), use).messages["internal:request-1"]
+
+    assert message.data == ApprovalDecision(run_id=RUN_ID, rejected_lines=[2])
+    assert message.original_request_info_event is not None
+    assert message.original_request_info_event.data == ASKED
+
+
+def test_a_question_whose_answer_is_not_a_registered_contract_is_refused() -> None:
+    with pytest.raises(WorkflowCheckpointException, match="answered with a registered contract"):
+        _approval_storage(
+            FakeStateStore(), lambda storage: storage.save(_waiting()), contracts=(ApprovalRequest,)
+        )
+
+
+def test_a_stored_question_that_names_an_unknown_answer_is_refused_on_load() -> None:
+    store = FakeStateStore()
+    _approval_storage(store, lambda storage: storage.save(_waiting()))
+    stored = store.values[f"checkpoint:{RUN_ID}:waiting"]
+    stored["pending_request_info_events"]["request-1"]["__request__"]["response_type"] = "Pickle"
+
+    with pytest.raises(WorkflowCheckpointException, match="is not valid"):
+        _approval_storage(store, lambda storage: storage.load("waiting"))
+
+
+@pytest.mark.parametrize(
+    "pending",
+    [["not", "a", "dict"], {"request-1": {"data": "a plain dict, not a request"}}],
+    ids=["a-list", "a-dict-of-dicts"],
+)
+def test_stored_pending_requests_in_another_shape_make_the_checkpoint_not_valid(
+    pending: object,
+) -> None:
+    store = FakeStateStore()
+    _approval_storage(store, lambda storage: storage.save(_waiting()))
+    store.values[f"checkpoint:{RUN_ID}:waiting"]["pending_request_info_events"] = pending
+
+    with pytest.raises(WorkflowCheckpointException, match="is not valid"):
+        _approval_storage(store, lambda storage: storage.load("waiting"))

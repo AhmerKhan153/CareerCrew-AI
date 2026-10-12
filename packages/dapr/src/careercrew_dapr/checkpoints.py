@@ -4,6 +4,10 @@ Checkpoints are stored as plain JSON. The framework's own file and Cosmos stores
 `pickle` for anything that is not JSON; here such a value is refused instead. The messages
 between steps are contracts (Pydantic models), written as `{"__contract__": name, "value": ...}`
 and validated again when read, so only the classes passed as `contracts` can come back.
+
+A workflow that waits for a person keeps its question in the checkpoint as a pending request.
+It is written as `{"__request__": ...}` with the question as a contract and the name of the
+contract the answer must be; both must be among `contracts`.
 """
 
 from collections.abc import Iterable, Mapping
@@ -11,7 +15,12 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
-from agent_framework import WorkflowCheckpoint, WorkflowCheckpointException, WorkflowMessage
+from agent_framework import (
+    WorkflowCheckpoint,
+    WorkflowCheckpointException,
+    WorkflowEvent,
+    WorkflowMessage,
+)
 from pydantic import BaseModel, ValidationError
 
 from careercrew_dapr.sidecar import dapr_error_code
@@ -19,7 +28,8 @@ from careercrew_ports import CheckpointStoreError
 
 _CONTRACT = "__contract__"
 _MESSAGE = "__message__"
-_RESERVED = frozenset({_CONTRACT, _MESSAGE})
+_REQUEST = "__request__"
+_RESERVED = frozenset({_CONTRACT, _MESSAGE, _REQUEST})
 _MESSAGE_FIELDS = ("source_id", "target_id", "trace_contexts", "source_span_ids")
 
 
@@ -150,11 +160,11 @@ class DaprCheckpointStorage:
         return response
 
     def _encode_checkpoint(self, checkpoint: WorkflowCheckpoint) -> dict[str, Any]:
-        if checkpoint.pending_request_info_events:
-            raise WorkflowCheckpointException(
-                "Checkpoints with pending requests are not supported yet"
-            )
         fields = checkpoint.to_dict()
+        fields["pending_request_info_events"] = {
+            request_id: self._encode_request(event)
+            for request_id, event in (checkpoint.pending_request_info_events or {}).items()
+        }
         fields["messages"] = self._encode(checkpoint.messages)
         fields["state"] = self._encode(checkpoint.state)
         fields["metadata"] = self._encode(checkpoint.metadata)
@@ -184,10 +194,30 @@ class DaprCheckpointStorage:
         )
 
     def _encode_message(self, message: WorkflowMessage) -> dict[str, Any]:
-        if message.original_request_info_event is not None:
-            raise WorkflowCheckpointException("Checkpoints with responses are not supported yet")
         encoded = {name: getattr(message, name) for name in _MESSAGE_FIELDS}
-        return {**encoded, "type": message.type.value, "data": self._encode(message.data)}
+        asked = message.original_request_info_event
+        return {
+            **encoded,
+            "type": message.type.value,
+            "data": self._encode(message.data),
+            # An answer on its way to the step that asked travels with the question.
+            "original_request": None if asked is None else self._encode_request(asked),
+        }
+
+    def _encode_request(self, event: WorkflowEvent[Any]) -> dict[str, Any]:
+        answer = event.response_type
+        if not isinstance(answer, type) or self._contracts.get(answer.__name__) is not answer:
+            raise WorkflowCheckpointException(
+                "A pending request must be answered with a registered contract"
+            )
+        return {
+            _REQUEST: {
+                "request_id": event.request_id,
+                "source_executor_id": event.source_executor_id,
+                "data": self._encode(event.data),
+                "response_type": answer.__name__,
+            }
+        }
 
     def _decode_checkpoint(self, stored: Any) -> WorkflowCheckpoint:
         try:
@@ -212,20 +242,43 @@ class DaprCheckpointStorage:
             return self._contracts[value[_CONTRACT]].model_validate(value["value"])
         if _MESSAGE in value:
             return self._decode_message(value[_MESSAGE])
+        if _REQUEST in value:
+            return self._decode_request(value[_REQUEST])
         return {key: self._decode(item) for key, item in value.items()}
 
     def _decode_message(self, stored: Mapping[str, Any]) -> WorkflowMessage:
         fields = {name: stored[name] for name in _MESSAGE_FIELDS}
-        return WorkflowMessage.from_dict(
+        message = WorkflowMessage.from_dict(
             {**fields, "type": stored["type"], "data": self._decode(stored["data"])}
+        )
+        asked = stored.get("original_request")
+        if asked is not None:
+            message.original_request_info_event = self._decode(asked)
+        return message
+
+    def _decode_request(self, stored: Mapping[str, Any]) -> WorkflowEvent[Any]:
+        data = self._decode(stored["data"])
+        if not isinstance(data, BaseModel):
+            raise TypeError("a pending request must hold a contract")
+        return WorkflowEvent.request_info(
+            request_id=str(stored["request_id"]),
+            source_executor_id=str(stored["source_executor_id"]),
+            request_data=data,
+            response_type=self._contracts[stored["response_type"]],
         )
 
 
 def _has_valid_shape(checkpoint: WorkflowCheckpoint) -> bool:
     """`from_dict` accepts any value for any field; check the ones the framework relies on."""
     messages: Any = checkpoint.messages
+    pending: Any = checkpoint.pending_request_info_events or {}
     return (
-        isinstance(checkpoint.checkpoint_id, str)
+        isinstance(pending, dict)
+        and all(
+            isinstance(event, WorkflowEvent) and isinstance(event.data, BaseModel)
+            for event in pending.values()
+        )
+        and isinstance(checkpoint.checkpoint_id, str)
         and isinstance(checkpoint.graph_signature_hash, str)
         and isinstance(checkpoint.iteration_count, int)
         and isinstance(checkpoint.state, dict)
