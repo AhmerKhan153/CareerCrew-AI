@@ -4,9 +4,13 @@ import pytest
 from pydantic import ValidationError
 
 from careercrew_contracts import (
+    ApprovalDecision,
+    ApprovalRequest,
+    ApprovedResume,
     ChangeLog,
     CoachRequest,
     CriticVerdict,
+    ExportedResume,
     Importance,
     InterviewQuestion,
     InterviewQuestions,
@@ -16,6 +20,7 @@ from careercrew_contracts import (
     LineEvidence,
     LineVerdict,
     MatchReport,
+    ProposedChange,
     RequirementMatch,
     ResumeLine,
     ResumeLineMatch,
@@ -151,7 +156,7 @@ def test_a_critic_verdict_judges_each_changed_line() -> None:
         run_id="abc", resume_id="9f2c", round=2, approved=False, verdicts=verdicts
     )
 
-    assert (verdict.schema_version, verdict.run_id, verdict.resume_id) == ("2", "abc", "9f2c")
+    assert (verdict.schema_version, verdict.run_id, verdict.resume_id) == ("3", "abc", "9f2c")
     assert [item.n for item in verdict.verdicts if not item.supported] == [4]
     assert verdicts[0].reason == ""
     with pytest.raises(ValidationError):
@@ -262,7 +267,8 @@ def test_a_run_result_is_the_tailored_resume_with_or_without_an_interview() -> N
 
     result = RunResult(run_id="abc", resume=resume, interview=interview)
 
-    assert (result.schema_version, result.resume, result.interview) == ("1", resume, interview)
+    assert (result.schema_version, result.resume, result.interview) == ("2", resume, interview)
+    assert (result.docx_file, result.lines_not_in_file) == (None, [])
     assert RunResult(run_id="abc", resume=resume).interview is None
     assert question.listen_for == ""
 
@@ -335,3 +341,48 @@ def test_a_run_event_is_short_and_has_no_room_for_text_from_outside(
 
     with pytest.raises(ValidationError):
         RunEvent.model_validate({**base, **fields})
+
+
+def test_an_approval_request_shows_each_change_next_to_its_original_once() -> None:
+    change = ProposedChange(n=2, original="Managed migrations", text="Ran migrations", reason="r")
+
+    asked = ApprovalRequest(run_id="abc", resume_id="9f2c", changes=[change])
+
+    assert (asked.schema_version, asked.changes) == ("1", [change])
+    with pytest.raises(ValidationError):
+        ApprovalRequest(run_id="abc", resume_id="9f2c", changes=[])
+    with pytest.raises(ValidationError, match="more than once"):
+        ApprovalRequest(run_id="abc", resume_id="9f2c", changes=[change, change])
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"run_id": "abc"},
+        {"run_id": "0123456789abcdef0123456789abcdef", "rejected_lines": [-1]},
+        {"run_id": "0123456789abcdef0123456789abcdef", "rejected_lines": [2, 2]},
+        {"run_id": "0123456789abcdef0123456789abcdef", "rejected_lines": list(range(41))},
+        {"run_id": "0123456789abcdef0123456789abcdef", "edited_text": "anything I like"},
+    ],
+    ids=["not-a-run-id", "negative-line", "line-twice", "too-many", "extra-field"],
+)
+def test_a_decision_names_a_run_and_each_rejected_line_once(fields: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        ApprovalDecision.model_validate(fields)
+
+
+def test_a_decision_without_rejected_lines_accepts_everything() -> None:
+    decision = ApprovalDecision(run_id="0123456789abcdef0123456789abcdef")
+
+    assert (decision.schema_version, decision.rejected_lines) == ("1", [])
+
+
+def test_an_exported_resume_names_its_file_only_when_one_was_written() -> None:
+    resume = TailoredResume(run_id="abc", resume_id="9f2c", round=1)
+
+    assert ExportedResume(run_id="abc", resume=resume).docx_file is None
+    exported = ExportedResume(
+        run_id="abc", resume=resume, docx_file="tailored/abc.docx", lines_not_in_file=[4]
+    )
+    assert (exported.docx_file, exported.lines_not_in_file) == ("tailored/abc.docx", [4])
+    assert ApprovedResume(run_id="abc", resume_id="9f2c", round=1).changes == []
