@@ -188,15 +188,22 @@ class LineVerdict(_Contract):
     n: int = Field(ge=0, description="The position of the changed line.")
     supported: bool = Field(description="Whether the original line supports the new wording.")
     reason: str = Field(default="", max_length=300, description="Model output; untrusted text.")
+    original: str = Field(
+        default="",
+        max_length=500,
+        description="The resume's own line, as the Critic read it; empty when there is none.",
+    )
 
 
 class CriticVerdict(_Contract):
     """What the Critic step returns for one draft: a verdict for each changed line.
 
     `approved` is the step's own conclusion, never the model's: no verdict is unsupported.
+    Each verdict carries the original line it compared with, so that a person can be shown
+    both wordings and the file can be written without reading the resume again (ADR-0014).
     """
 
-    schema_version: Literal["2"] = "2"
+    schema_version: Literal["3"] = "3"
     run_id: str
     resume_id: str = Field(min_length=1, description="The resume the draft applies to.")
     round: int = Field(ge=1, description="The round of the draft that was judged.")
@@ -207,6 +214,68 @@ class CriticVerdict(_Contract):
     def _one_verdict_per_line(self) -> "CriticVerdict":
         _require_distinct_lines([verdict.n for verdict in self.verdicts])
         return self
+
+
+class ProposedChange(_Contract):
+    """One reworded line that the Critic supported, next to the line it would replace."""
+
+    n: int = Field(ge=0, description="The position of the line, from 0.")
+    original: str = Field(max_length=500, description="The resume's own line; untrusted text.")
+    text: str = Field(min_length=1, max_length=500, pattern=r"^[^\r\n]+$")
+    reason: str = Field(min_length=1, max_length=300)
+
+
+class ApprovalRequest(_Contract):
+    """What a run asks its owner while it waits: which of these changes may go into the file?"""
+
+    schema_version: Literal["1"] = "1"
+    run_id: str
+    resume_id: str = Field(min_length=1)
+    changes: list[ProposedChange] = Field(min_length=1, max_length=40)
+
+    @model_validator(mode="after")
+    def _one_change_per_line(self) -> "ApprovalRequest":
+        _require_distinct_lines([change.n for change in self.changes])
+        return self
+
+
+class ApprovalDecision(_Contract):
+    """The owner's answer: the lines whose change is rejected. Every other change is accepted."""
+
+    schema_version: Literal["1"] = "1"
+    run_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    rejected_lines: list[int] = Field(default_factory=list, max_length=40)
+
+    @model_validator(mode="after")
+    def _each_line_once(self) -> "ApprovalDecision":
+        if any(n < 0 for n in self.rejected_lines):
+            raise ValueError("A line number is below 0")
+        _require_distinct_lines(self.rejected_lines)
+        return self
+
+
+class ApprovedResume(_Contract):
+    """What the Approve step sends on: the changes the owner accepted, with their originals."""
+
+    schema_version: Literal["1"] = "1"
+    run_id: str
+    resume_id: str = Field(min_length=1)
+    round: int = Field(ge=1)
+    changes: list[ProposedChange] = Field(default_factory=list, max_length=40)
+
+
+class ExportedResume(_Contract):
+    """What the Export step sends on: the accepted changes and the file they were written to."""
+
+    schema_version: Literal["1"] = "1"
+    run_id: str
+    resume: TailoredResume
+    docx_file: str | None = Field(
+        default=None, description="The file's name in the file store; None when nothing changed."
+    )
+    lines_not_in_file: list[int] = Field(
+        default_factory=list, description="Accepted lines that could not be found in the file."
+    )
 
 
 class CoachRequest(_Contract):
@@ -242,9 +311,13 @@ class InterviewQuestions(_Contract):
 class RunResult(_Contract):
     """What a finished run leaves in `RunState.result`, as JSON."""
 
-    schema_version: Literal["1"] = "1"
+    schema_version: Literal["2"] = "2"
     run_id: str
     resume: TailoredResume
+    docx_file: str | None = Field(
+        default=None, description="The tailored file's name in the file store, if one was made."
+    )
+    lines_not_in_file: list[int] = Field(default_factory=list)
     interview: InterviewQuestions | None = Field(
         default=None, description="None when the Coach could not be asked."
     )
@@ -256,6 +329,7 @@ class RunEventType(StrEnum):
     STEP_FINISHED = "step_finished"
     RUN_FINISHED = "run_finished"
     RUN_ERROR = "run_error"
+    APPROVAL_REQUESTED = "approval_requested"
 
 
 class RunEvent(_Contract):

@@ -86,7 +86,8 @@ button:disabled { opacity: 0.6; cursor: progress; }
 .graph { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
 .graph .arrow { align-self: center; color: var(--muted); }
 .graph .node {
-  flex: 1 1 110px;
+  flex: 1 1 86px;
+  min-width: 0;
   display: grid;
   gap: 2px;
   padding: 10px;
@@ -112,3 +113,13 @@ button:disabled { opacity: 0.6; cursor: progress; }
 .changes li { border-left: 3px solid var(--line); padding-left: 10px; }
 .changes p { margin: 2px 0; overflow-wrap: anywhere; }
 .line-number { font-size: 12px; color: var(--muted); }
+
+.pill.waiting { color: var(--accent); border-color: var(--accent); }
+.approval { border-color: var(--accent); }
+.approval .choice { display: flex; align-items: center; gap: 8px; grid-template-columns: none; }
+.approval .choice input { width: auto; }
+.approval .was { color: var(--muted); text-decoration: line-through; }
+.approval .becomes { font-weight: 600; }
+.approval li.rejected .becomes { font-weight: 400; color: var(--muted); text-decoration: line-through; }
+.approval li.rejected .was { text-decoration: none; color: var(--text); }
+.approval button { margin-top: 12px; }

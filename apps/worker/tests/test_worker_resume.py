@@ -310,8 +310,8 @@ def test_every_step_leaves_a_checkpoint_in_the_state_store() -> None:
     assert _deliver(_worker(FakeModel(), FakeStore(), dapr)) == {"status": "SUCCESS"}
 
     index = dapr.values[f"checkpoints:{RUN.run_id}"]
-    # The start of the run, then Reader, Profile, Match, Tailor, Critic, Approve and Coach.
-    assert len(index) == 8
+    # The start of the run, then Reader, Profile, Match, Tailor, Critic, Approve, Export and Coach.
+    assert len(index) == 9
     for entry in index:
         assert f"checkpoint:{RUN.run_id}:{entry['checkpoint_id']}" in dapr.values
     assert "__pickled__" not in json.dumps(dapr.values)

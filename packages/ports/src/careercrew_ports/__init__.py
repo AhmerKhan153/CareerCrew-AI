@@ -3,7 +3,7 @@
 from careercrew_ports.chat import ChatModelError
 from careercrew_ports.checkpoints import CheckpointStoreError
 from careercrew_ports.coach import Coach, CoachError
-from careercrew_ports.documents import DocumentReader, DocumentReadError
+from careercrew_ports.documents import DocumentReader, DocumentReadError, ResumeWriter
 from careercrew_ports.embeddings import Embedder, EmbeddingError
 from careercrew_ports.files import FileStore, FileStoreError
 from careercrew_ports.publisher import JobPublisher, JobPublishError
@@ -37,6 +37,7 @@ __all__ = [
     "ResumeStoreError",
     "ResumeTools",
     "ResumeToolsError",
+    "ResumeWriter",
     "RunEventError",
     "RunEventLog",
     "RunStateError",

@@ -3,7 +3,7 @@
 import re
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 MAX_BODY_BYTES = 5 * 1024 * 1024
 MAX_JOB_POSTING_CHARS = 5_000_000
@@ -32,3 +32,13 @@ class RunSubmission(BaseModel):
         if value.startswith("/") or ".." in value:
             raise ValueError("must be a relative path without '..'")
         return value
+
+
+class DecisionSubmission(BaseModel):
+    """Body of `POST /runs/{run_id}/decision`: the lines whose change the owner rejects."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    rejected_lines: list[Annotated[int, Field(ge=0, le=100_000)]] = Field(
+        default_factory=list, max_length=40
+    )

@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 MAX_OUTPUT_TOKENS = 256
 MAX_REASON_CHARS = 300
+MAX_ORIGINAL_CHARS = 500
 
 _ORIGINAL_TAG = "original_line"
 _REWRITE_TAG = "rewritten_line"
@@ -136,7 +137,9 @@ class ResumeCritic:
         if line is None or line.n != change.n:
             # Nothing to compare with: refused here, without a model call.
             return LineVerdict(n=change.n, supported=False, reason=_NO_SUCH_LINE)
-        return await self._agent.judge(draft.run_id, line.text, change)
+        verdict = await self._agent.judge(draft.run_id, line.text, change)
+        # Kept with the verdict: a person is shown both wordings, and the file is written from it.
+        return verdict.model_copy(update={"original": line.text[:MAX_ORIGINAL_CHARS]})
 
 
 def as_user_message(original: str, rewrite: str, reminder: str) -> str:

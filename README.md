@@ -75,7 +75,8 @@ curl http://localhost:8000/runs/<run_id>
 
 The Worker's sidecar subscribes to the `runs` topic and delivers each run to the Worker over HTTP. The Worker
 runs it as an Agent Framework workflow: Reader → Profile → Match → Tailor ⇄ Critic → Approve. For now the
-steps do real work, and a seventh, Coach, follows Approve; Approve still asks nobody (P2-08). The Reader first asks a safety
+steps do real work: Approve asks you which changes to keep and waits, Export writes them into a DOCX,
+and Coach follows. The Reader first asks a safety
 model (Llama Guard) whether the posting carries hidden instructions, then a model with **no tools** lists the
 role title and requirements as `JobRequirements`. A flagged
 posting is still read (the Worker logs a warning); see ADR-0008 for why. The Worker saves `queued` → `running` → `succeeded` or `failed` in the Dapr `statestore`
@@ -128,6 +129,36 @@ middle of a run and start it again: the run is delivered again and continues aft
   running. The Profile eval needs `DOCUMENTDB_URI` exported (see
   `.env.example`); the Match eval needs `make mcp` running and the sample resume stored by one run.
 
+### Approve the changes and get the DOCX
+
+After the Critic, a run with supported changes stops and waits for you. Its status becomes
+`waiting_for_approval` and its `result` holds the question: each proposed change next to the resume's own
+line. In Mission Control this is the "Your decision" panel; with `curl`:
+
+```bash
+curl http://localhost:8000/runs/<run_id>                    # status: waiting_for_approval
+curl -X POST http://localhost:8000/runs/<run_id>/decision \
+  -H 'content-type: application/json' -d '{"rejected_lines": [4]}'   # every other change is accepted
+```
+
+The run then goes on from its checkpoint: it writes the accepted changes into a copy of your resume file
+(`tailored/<run_id>.docx` in the file store, through the Dapr `files` binding), asks the Coach, and
+finishes. The result names the file. To fetch it locally:
+
+```bash
+curl -X POST http://localhost:3501/v1.0/bindings/files -H 'content-type: application/json' \
+  -d '{"operation":"get","metadata":{"blobName":"tailored/<run_id>.docx"}}' -o tailored.docx
+```
+
+- The pause is the workflow library's own: the question is saved in the run's checkpoint, so the run can
+  wait for days and any Worker can go on with it. Nothing runs while it waits.
+- A rejected line keeps the resume's own wording in the file. Rejecting everything writes no file.
+- The file is your original with only the accepted lines replaced; layout and everything else stay. A line
+  that cannot be found in the file (a table row the parser read differently, say) is left as it was and
+  listed in the result as `lines_not_in_file`.
+- A run with nothing to approve (no change passed the Critic) does not stop.
+- The decision travels on its own topic (`DECISIONS_TOPIC`); a second decision on the same run gets 409.
+
 ### Run Mission Control (the web app)
 
 ```bash
@@ -136,8 +167,8 @@ make web        # http://localhost:5173 (needs `make api`; a run also needs the 
 ```
 
 Mission Control is a React page that shows a run while it happens: a graph of the seven steps that light up
-one after the other, a timeline of events with a link to each step's trace, and at the end the reworded
-lines and the interview questions. You can start a run from it or paste the ID of an existing one; a page
+one after the other, a timeline of events with a link to each step's trace, the "Your decision" panel
+when the run waits for you, and at the end the reworded lines, the file's name and the interview questions. You can start a run from it or paste the ID of an existing one; a page
 opened in the middle of a run first replays what it missed.
 
 How the events get there:

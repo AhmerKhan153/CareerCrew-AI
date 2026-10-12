@@ -1,4 +1,5 @@
-"""The API service: `GET /health`, `POST /runs`, `GET /runs/{run_id}` and its `/events` stream.
+"""The API service: `GET /health`, `POST /runs`, `GET /runs/{run_id}`, its `/events` stream and
+`POST /runs/{run_id}/decision`.
 
 Start: `make api`.
 """
@@ -13,13 +14,22 @@ from typing import Annotated
 import httpx
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Request, status
 from fastapi.responses import StreamingResponse
+from pydantic import ValidationError
 
 from careercrew_api.events import SSE_MEDIA_TYPE, agui_stream, sse_lines
 from careercrew_api.limits import BodySizeLimit
 from careercrew_api.publisher import DaprJobPublisher
-from careercrew_api.schemas import MAX_BODY_BYTES, RunSubmission
+from careercrew_api.schemas import MAX_BODY_BYTES, DecisionSubmission, RunSubmission
 from careercrew_api.settings import Settings, load_settings
-from careercrew_contracts import RunAccepted, RunEvent, RunRequest, RunState, RunStatus
+from careercrew_contracts import (
+    ApprovalDecision,
+    ApprovalRequest,
+    RunAccepted,
+    RunEvent,
+    RunRequest,
+    RunState,
+    RunStatus,
+)
 from careercrew_dapr import DaprRunEventLog, DaprRunStateStore
 from careercrew_ports import (
     JobPublisher,
@@ -99,6 +109,71 @@ async def get_run(
     return state
 
 
+@router.post("/runs/{run_id}/decision", status_code=status.HTTP_202_ACCEPTED)
+async def decide(
+    run_id: RunId,
+    body: DecisionSubmission,
+    publisher: Annotated[JobPublisher, Depends(get_publisher)],
+    run_states: Annotated[RunStateStore, Depends(get_run_states)],
+) -> RunAccepted:
+    """Take the owner's decision on a waiting run and queue it; the Worker then goes on.
+
+    Every proposed change that is not named in `rejected_lines` is accepted.
+    """
+    with run_scope(run_id):
+        try:
+            waiting = await run_states.get(run_id)
+        except RunStateError as exc:
+            raise _store_unavailable() from exc
+        if waiting is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such run.")
+        asked = _approval_request(waiting)
+        proposed = {change.n for change in asked.changes}
+        if not set(body.rejected_lines) <= proposed:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "A rejected line is not among the proposed changes.",
+            )
+        decision = ApprovalDecision(run_id=run_id, rejected_lines=sorted(set(body.rejected_lines)))
+        try:
+            # Saved before publishing: a second decision on the same run then finds it running.
+            await run_states.save(RunState(run_id=run_id, status=RunStatus.RUNNING))
+            await publisher.publish_decision(decision)
+        except RunStateError as exc:
+            raise _store_unavailable() from exc
+        except JobPublishError as exc:
+            logger.exception("Could not queue the decision on run %s", run_id)
+            await _restore(waiting, run_states)
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE, "The job queue is unavailable; try again."
+            ) from exc
+    return RunAccepted(run_id=run_id, status=RunStatus.RUNNING)
+
+
+def _approval_request(state: RunState) -> ApprovalRequest:
+    """What the run waits on; 409 when it is not waiting for a decision."""
+    if state.status is RunStatus.WAITING_FOR_APPROVAL and state.result is not None:
+        try:
+            return ApprovalRequest.model_validate_json(state.result)
+        except ValidationError:
+            pass
+    raise HTTPException(status.HTTP_409_CONFLICT, "The run is not waiting for a decision.")
+
+
+def _store_unavailable() -> HTTPException:
+    return HTTPException(
+        status.HTTP_503_SERVICE_UNAVAILABLE, "The run store is unavailable; try again."
+    )
+
+
+async def _restore(waiting: RunState, run_states: RunStateStore) -> None:
+    """Best effort: a decision that never reached the queue leaves the run waiting, as it was."""
+    try:
+        await run_states.save(waiting)
+    except RunStateError:
+        logger.exception("Could not put run %s back to waiting", waiting.run_id)
+
+
 @router.get("/runs/{run_id}/events")
 async def stream_run_events(run_id: RunId, request: Request) -> StreamingResponse:
     """Stream what happens in a run as AG-UI events over SSE, from its start until it ends.
@@ -164,7 +239,9 @@ async def _dapr_lifespan(app: FastAPI) -> AsyncIterator[None]:
             httpx.AsyncClient(base_url=settings.dapr_base_url, timeout=10.0) as polling,
         ):
             telemetry.instrument_client(client)
-            app.state.publisher = DaprJobPublisher(client, settings.pubsub, settings.jobs_topic)
+            app.state.publisher = DaprJobPublisher(
+                client, settings.pubsub, settings.jobs_topic, settings.decisions_topic
+            )
             app.state.run_states = DaprRunStateStore(client, settings.statestore)
             # Not instrumented: a stream reads once a second for minutes, and a span for each
             # read would bury the runs in the dashboard.

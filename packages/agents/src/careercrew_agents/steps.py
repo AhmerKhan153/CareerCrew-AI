@@ -3,7 +3,8 @@
 Reader: a safety check on the posting, then the tool-less Reader agent. Profile stores the
 resume as searchable lines. Match finds the lines that support each requirement. Tailor rewords
 those lines and Critic judges each rewording, for at most `MAX_ROUNDS` rounds. Approve still
-asks nobody (P2-08). Coach asks another agent service for interview questions about the gaps.
+asks the run's owner which changes to keep and waits; Export writes them into a copy of the
+resume file. Coach asks another agent service for interview questions about the gaps.
 The step IDs must stay the same, because a checkpoint names the step each waiting message is
 for.
 """
@@ -14,21 +15,27 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Never
 
-from agent_framework import Executor, WorkflowContext, handler
+from agent_framework import Executor, WorkflowContext, handler, response_handler
 
 from careercrew_agents.critic import Critic
 from careercrew_agents.events import record
+from careercrew_agents.export import Exporter, NoExport
 from careercrew_agents.match import Matcher
 from careercrew_agents.profile import Profiler
 from careercrew_agents.reader import MAX_POSTING_CHARS, Reader
 from careercrew_agents.tailor import Tailor
 from careercrew_contracts import (
+    ApprovalDecision,
+    ApprovalRequest,
+    ApprovedResume,
     ChangeLog,
     CoachRequest,
     CriticVerdict,
+    ExportedResume,
     InterviewQuestions,
     JobRequirements,
     MatchReport,
+    ProposedChange,
     ResumeProfile,
     RunEventType,
     RunRequest,
@@ -222,22 +229,71 @@ class CriticStep(_Step):
 
 
 class ApproveStep(_Step):
-    """Step 6 (no human yet): pass on the draft with only the changes the Critic supported.
+    """Step 6: ask the run's owner which of the supported changes may go into the file, and wait.
 
-    A change that is still refused when the rounds are used up, or that got no verdict, is
-    left out: the resume's own line stands.
+    The workflow pauses here: the request is saved in the checkpoint, and the run goes on when
+    a decision arrives, however much later and in whichever Worker. A change that is still
+    refused by the Critic when the rounds are used up, or that got no verdict, is not offered.
+    With nothing to offer there is nothing to ask, and the run goes on at once.
     """
 
     STEP_ID = "approve"
 
     @handler
-    async def approve(self, verdict: CriticVerdict, ctx: WorkflowContext[TailoredResume]) -> None:
-        async with self._step(verdict.run_id):
-            await ctx.send_message(supported_only(_draft(ctx), verdict))
+    async def approve(self, verdict: CriticVerdict, ctx: WorkflowContext[ApprovedResume]) -> None:
+        async with self._step(verdict.run_id, "asking"):
+            draft = supported_only(_draft(ctx), verdict)
+            originals = {item.n: item.original for item in verdict.verdicts}
+            changes = [
+                ProposedChange(
+                    n=change.n,
+                    original=originals.get(change.n, ""),
+                    text=change.text,
+                    reason=change.reason,
+                )
+                for change in draft.change_log.changes
+            ]
+            if not changes:
+                await ctx.send_message(_approved(draft, []))
+                return
+            request = ApprovalRequest(
+                run_id=draft.run_id, resume_id=draft.resume_id, changes=changes
+            )
+            await ctx.request_info(request, ApprovalDecision)
+
+    @response_handler
+    async def decided(
+        self,
+        asked: ApprovalRequest,
+        decision: ApprovalDecision,
+        ctx: WorkflowContext[ApprovedResume],
+    ) -> None:
+        async with self._step(asked.run_id, "decided"):
+            if decision.run_id != asked.run_id:
+                raise ValueError("The decision is about another run")
+            rejected = set(decision.rejected_lines)
+            kept = [change for change in asked.changes if change.n not in rejected]
+            await ctx.send_message(_approved(_draft(ctx), kept))
+
+
+class ExportStep(_Step):
+    """Step 7: write the accepted changes into a copy of the resume file."""
+
+    STEP_ID = "export"
+
+    def __init__(self, exporter: Exporter, tracer: Tracer | None = None) -> None:
+        super().__init__(tracer)
+        self._exporter = exporter
+
+    @handler
+    async def export(self, approved: ApprovedResume, ctx: WorkflowContext[ExportedResume]) -> None:
+        async with self._step(approved.run_id):
+            resume_file = _text_state(ctx.get_state(RESUME_FILE_KEY), RESUME_FILE_KEY)
+            await ctx.send_message(await self._exporter.export(approved, resume_file))
 
 
 class CoachStep(_Step):
-    """Step 7: ask the Interview Coach about the gaps, and end the run with both results.
+    """Step 8: ask the Interview Coach about the gaps, and end the run with everything.
 
     The tailored resume is what the run is for, so a Coach that cannot be asked does not fail
     it: the result then carries no interview. The result is also kept in the workflow state,
@@ -252,12 +308,16 @@ class CoachStep(_Step):
         self._coach = coach
 
     @handler
-    async def coach(self, resume: TailoredResume, ctx: WorkflowContext[Never, str]) -> None:
-        async with self._step(resume.run_id) as span:
+    async def coach(self, exported: ExportedResume, ctx: WorkflowContext[Never, str]) -> None:
+        async with self._step(exported.run_id) as span:
             interview = await self._interview(ctx)
             span.set_attribute(COACH_ANSWERED_ATTRIBUTE, interview is not None)
             result = RunResult(
-                run_id=resume.run_id, resume=resume, interview=interview
+                run_id=exported.run_id,
+                resume=exported.resume,
+                docx_file=exported.docx_file,
+                lines_not_in_file=exported.lines_not_in_file,
+                interview=interview,
             ).model_dump_json()
             ctx.set_state(RESULT_KEY, result)
             await ctx.yield_output(result)
@@ -295,6 +355,12 @@ def supported_only(draft: TailoredResume, verdict: CriticVerdict) -> TailoredRes
     return draft.model_copy(update={"change_log": ChangeLog(changes=kept)})
 
 
+def _approved(draft: TailoredResume, changes: list[ProposedChange]) -> ApprovedResume:
+    return ApprovedResume(
+        run_id=draft.run_id, resume_id=draft.resume_id, round=draft.round, changes=changes
+    )
+
+
 def _requirements(ctx: WorkflowContext[Any, Any]) -> JobRequirements:
     return JobRequirements.model_validate_json(
         _text_state(ctx.get_state(REQUIREMENTS_KEY), REQUIREMENTS_KEY)
@@ -312,7 +378,7 @@ def needs_another_round(verdict: CriticVerdict) -> bool:
 
 @dataclass(frozen=True)
 class Steps:
-    """The seven steps of one workflow. Build a new set for every run."""
+    """The eight steps of one workflow. Build a new set for every run."""
 
     reader: Executor
     profile: Executor
@@ -320,6 +386,7 @@ class Steps:
     tailor: Executor
     critic: Executor
     approve: Executor
+    export: Executor
     coach: Executor
 
 
@@ -333,8 +400,10 @@ def default_steps(
     coach: Coach,
     tracer: Tracer | None = None,
     events: RunEventLog | None = None,
+    exporter: Exporter | None = None,
 ) -> Steps:
-    """The seven real steps. With `events`, each records when it starts and finishes."""
+    """The eight real steps. With `events`, each records when it starts and finishes; without
+    an `exporter` no file is written."""
     built: list[_Step] = [
         ReaderStep(safety, reader, tracer),
         ProfileStep(profiler, tracer),
@@ -342,6 +411,7 @@ def default_steps(
         TailorStep(tailor, tracer),
         CriticStep(critic, tracer),
         ApproveStep(tracer),
+        ExportStep(exporter or NoExport(), tracer),
         CoachStep(coach, tracer),
     ]
     for step in built:

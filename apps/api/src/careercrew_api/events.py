@@ -40,6 +40,7 @@ KEEP_ALIVE = ": keep-alive\n\n"
 SSE_MEDIA_TYPE = "text/event-stream"
 
 STREAM_ERROR = "stream_error"
+APPROVAL_REQUESTED = "approval_requested"
 
 _FINISHED = frozenset({RunStatus.SUCCEEDED, RunStatus.FAILED})
 _ENDINGS = frozenset({RunEventType.RUN_FINISHED, RunEventType.RUN_ERROR})
@@ -72,6 +73,11 @@ def to_agui(event: RunEvent) -> BaseEvent:
         case RunEventType.RUN_FINISHED:
             return RunFinishedEvent(
                 type=EventType.RUN_FINISHED, thread_id=event.run_id, run_id=event.run_id, **extra
+            )
+        case RunEventType.APPROVAL_REQUESTED:
+            # AG-UI has no event of its own for "the run waits for a person": a named custom one.
+            return CustomEvent(
+                type=EventType.CUSTOM, name=APPROVAL_REQUESTED, value=event.run_id, **extra
             )
         case RunEventType.RUN_ERROR:
             return RunErrorEvent(

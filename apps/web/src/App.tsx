@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
 
-import { fetchRun, isRunId, submitRun, watchRun } from "./api";
+import { fetchRun, isRunId, submitDecision, submitRun, watchRun } from "./api";
+import { ApprovalPanel } from "./components/ApprovalPanel";
 import { ResultPanel } from "./components/ResultPanel";
 import { RunGraph } from "./components/RunGraph";
 import { SubmitForm } from "./components/SubmitForm";
 import { Timeline } from "./components/Timeline";
-import { parseResult, type RunResult } from "./result";
+import { parseApproval, parseResult, type ProposedChange, type RunResult } from "./result";
 import { emptyRun, type RunView } from "./run";
 
 const STATUS_TEXT: Record<RunView["status"], string> = {
   idle: "Waiting for the Worker",
   running: "Running",
+  waiting: "Waiting for your decision",
   finished: "Finished",
   failed: "Failed",
 };
@@ -23,6 +25,7 @@ export function App() {
   const [view, setView] = useState<RunView>(emptyRun);
   const [result, setResult] = useState<RunResult | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [proposed, setProposed] = useState<ProposedChange[] | null>(null);
 
   // Follow the run's events while a run is chosen; stop when another is chosen or the page closes.
   useEffect(() => {
@@ -50,6 +53,37 @@ export function App() {
       stop();
     };
   }, [runId]);
+
+  // When the run starts to wait, load what it asks; when it goes on, put the question away.
+  const waiting = view.status === "waiting";
+  useEffect(() => {
+    if (runId === null || !waiting) {
+      setProposed(null);
+      return;
+    }
+    let left = false;
+    fetchRun(runId)
+      .then((state) => {
+        if (!left) setProposed(parseApproval(state?.result));
+      })
+      .catch(() => {
+        if (!left) setProblem("The proposed changes could not be loaded.");
+      });
+    return () => {
+      left = true;
+    };
+  }, [runId, waiting]);
+
+  const decide = async (rejectedLines: number[]): Promise<void> => {
+    if (runId === null) return;
+    setProblem(null);
+    try {
+      await submitDecision(runId, rejectedLines);
+      setProposed(null); // the stream shows the run going on
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "The decision could not be sent.");
+    }
+  };
 
   const start = async (resumeFile: string, jobPosting: string): Promise<void> => {
     setProblem(null);
@@ -87,6 +121,7 @@ export function App() {
           </section>
           {view.error !== null && <p className="problem">{view.error}</p>}
           <RunGraph steps={view.steps} />
+          {waiting && proposed !== null && <ApprovalPanel changes={proposed} onDecide={decide} />}
           <div className="columns">
             <Timeline entries={view.timeline} />
             <ResultPanel status={view.status} result={result} />

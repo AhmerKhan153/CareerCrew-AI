@@ -1,9 +1,13 @@
 """Typed contracts shared by every CareerCrew service and workflow step."""
 
 from careercrew_contracts.models import (
+    ApprovalDecision,
+    ApprovalRequest,
+    ApprovedResume,
     ChangeLog,
     CoachRequest,
     CriticVerdict,
+    ExportedResume,
     Importance,
     InterviewQuestion,
     InterviewQuestions,
@@ -13,6 +17,7 @@ from careercrew_contracts.models import (
     LineEvidence,
     LineVerdict,
     MatchReport,
+    ProposedChange,
     RequirementMatch,
     ResumeLine,
     ResumeLineMatch,
@@ -29,9 +34,13 @@ from careercrew_contracts.models import (
 )
 
 __all__ = [
+    "ApprovalDecision",
+    "ApprovalRequest",
+    "ApprovedResume",
     "ChangeLog",
     "CoachRequest",
     "CriticVerdict",
+    "ExportedResume",
     "Importance",
     "InterviewQuestion",
     "InterviewQuestions",
@@ -41,6 +50,7 @@ __all__ = [
     "LineEvidence",
     "LineVerdict",
     "MatchReport",
+    "ProposedChange",
     "RequirementMatch",
     "ResumeLine",
     "ResumeLineMatch",

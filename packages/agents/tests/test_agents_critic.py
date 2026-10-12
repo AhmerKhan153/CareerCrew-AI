@@ -101,8 +101,13 @@ def test_every_change_gets_a_verdict_and_one_refusal_rejects_the_draft() -> None
         round=2,
         approved=False,
         verdicts=[
-            LineVerdict(n=1, supported=True, reason="Only the wording differs"),
-            LineVerdict(n=4, supported=False, reason="The original names no team of 20"),
+            LineVerdict(n=1, supported=True, reason="Only the wording differs", original=RESUME[1]),
+            LineVerdict(
+                n=4,
+                supported=False,
+                reason="The original names no team of 20",
+                original=RESUME[4],
+            ),
         ],
     )
     assert tools.read == [(RESUME_ID, 1), (RESUME_ID, 4)]

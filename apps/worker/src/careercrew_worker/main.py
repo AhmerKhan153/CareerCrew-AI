@@ -2,8 +2,9 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
+from typing import Any
 
 import httpx
 from fastapi import APIRouter, FastAPI, Request
@@ -16,6 +17,7 @@ from careercrew_agents import (
     Critic,
     CriticAgent,
     CriticPrompt,
+    Exporter,
     Matcher,
     ModelInfo,
     Profiler,
@@ -23,6 +25,7 @@ from careercrew_agents import (
     ReaderAgent,
     ReaderPrompt,
     ResumeCritic,
+    ResumeExporter,
     ResumeMatcher,
     ResumeProfiler,
     ResumeTailor,
@@ -32,7 +35,7 @@ from careercrew_agents import (
     in_memory_checkpoints,
     load_prompt,
 )
-from careercrew_contracts import RunRequest, RunState, RunStatus
+from careercrew_contracts import ApprovalDecision, RunRequest, RunState, RunStatus
 from careercrew_dapr import DaprFileStore, DaprRunEventLog, DaprRunStateStore
 from careercrew_dapr.checkpoints import DaprCheckpointStorage
 from careercrew_documentdb import resume_store_from_secret
@@ -48,7 +51,8 @@ from careercrew_ports import (
 from careercrew_telemetry import Telemetry, run_scope, setup_telemetry
 from careercrew_worker.coach import A2ACoach
 from careercrew_worker.documents import DoclingDocumentReader
-from careercrew_worker.processor import process_run
+from careercrew_worker.docx_writer import DocxResumeWriter
+from careercrew_worker.processor import process_decision, process_run
 from careercrew_worker.resume_tools import McpResumeTools
 from careercrew_worker.safety import LlamaGuardSafetyCheck
 from careercrew_worker.settings import Settings, load_settings
@@ -57,6 +61,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 RUNS_ROUTE = "/runs"
+DECISIONS_ROUTE = "/decisions"
 SERVICE_NAME = "careercrew-worker"
 
 # The packages whose INFO lines the Worker prints (a run resuming, a repeated delivery skipped).
@@ -77,6 +82,12 @@ class _Delivery(BaseModel):
     data: RunRequest
 
 
+class _DecisionDelivery(BaseModel):
+    """The same envelope around an owner's decision on a waiting run."""
+
+    data: ApprovalDecision
+
+
 @router.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -86,7 +97,14 @@ async def health() -> dict[str, str]:
 async def subscriptions(request: Request) -> list[dict[str, str]]:
     """Dapr asks this once at start-up: which topics does the app want, and on which route?"""
     settings: Settings = request.app.state.settings
-    return [{"pubsubname": settings.pubsub, "topic": settings.jobs_topic, "route": RUNS_ROUTE}]
+    return [
+        {"pubsubname": settings.pubsub, "topic": settings.jobs_topic, "route": RUNS_ROUTE},
+        {
+            "pubsubname": settings.pubsub,
+            "topic": settings.decisions_topic,
+            "route": DECISIONS_ROUTE,
+        },
+    ]
 
 
 @router.post(RUNS_ROUTE)
@@ -97,40 +115,69 @@ async def handle_run(request: Request) -> dict[str, str]:
     except ValidationError as exc:
         logger.error("Dropping a message that is not a RunRequest (%d errors)", exc.error_count())
         return DROP
-
     state = request.app.state
+    work = process_run(
+        delivery.data, *_collaborators(state), **_surroundings(state, delivery.data.run_id)
+    )
+    return await _handle(delivery.data.run_id, work, state)
+
+
+@router.post(DECISIONS_ROUTE)
+async def handle_decision(request: Request) -> dict[str, str]:
+    """Go on with a waiting run after its owner decided. Answers Dapr as `handle_run` does."""
+    try:
+        delivery = _DecisionDelivery.model_validate_json(await request.body())
+    except ValidationError as exc:
+        logger.error("Dropping a message that is not a decision (%d errors)", exc.error_count())
+        return DROP
+    state = request.app.state
+    run_id = delivery.data.run_id
+    work = process_decision(delivery.data, *_collaborators(state), **_surroundings(state, run_id))
+    return await _handle(run_id, work, state)
+
+
+def _collaborators(state: Any) -> tuple[Any, ...]:
+    """What every run needs, in the order `process_run` and `process_decision` take it."""
+    return (
+        state.safety,
+        state.reader,
+        state.profiler,
+        state.matcher,
+        state.tailor,
+        state.critic,
+        state.coach,
+        state.run_states,
+    )
+
+
+def _surroundings(state: Any, run_id: str) -> dict[str, Any]:
     telemetry: Telemetry = state.telemetry
-    with run_scope(delivery.data.run_id):
+    return {
+        "checkpoints": state.checkpoints(run_id),
+        "tracer": telemetry.tracer("careercrew_worker.workflow"),
+        "events": state.events,
+        "exporter": state.exporter,
+    }
+
+
+async def _handle(run_id: str, work: Awaitable[None], state: Any) -> dict[str, str]:
+    """Do the work and tell Dapr what to do with the message: ack, deliver again or drop."""
+    with run_scope(run_id):
         try:
-            await process_run(
-                delivery.data,
-                state.safety,
-                state.reader,
-                state.profiler,
-                state.matcher,
-                state.tailor,
-                state.critic,
-                state.coach,
-                state.run_states,
-                state.checkpoints(delivery.data.run_id),
-                telemetry.tracer("careercrew_worker.workflow"),
-                state.events,
-            )
+            await work
         except RunStateError:
-            logger.exception("Could not save run %s; asking Dapr to retry", delivery.data.run_id)
+            logger.exception("Could not save run %s; asking Dapr to retry", run_id)
             return RETRY
         except CheckpointStoreError as exc:
             logger.error(
-                "Could not reach the checkpoints of run %s; asking Dapr to retry: %s",
-                delivery.data.run_id,
-                exc,
+                "Could not reach the checkpoints of run %s; asking Dapr to retry: %s", run_id, exc
             )
             return RETRY
         except Exception as exc:
             # A bug, not an outage: retrying would fail the same way. Only the type is logged,
             # because the message of an unknown error may quote the posting.
-            logger.error("Run %s hit an unexpected %s", delivery.data.run_id, type(exc).__name__)
-            await _mark_failed(delivery.data.run_id, state.run_states)
+            logger.error("Run %s hit an unexpected %s", run_id, type(exc).__name__)
+            await _mark_failed(run_id, state.run_states)
             return DROP
     return SUCCESS
 
@@ -182,6 +229,9 @@ async def _adapters_lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.coach = A2ACoach(coach_http, settings.coach_url)
             app.state.run_states = DaprRunStateStore(dapr, settings.statestore)
             app.state.events = DaprRunEventLog(dapr, settings.statestore)
+            app.state.exporter = ResumeExporter(
+                DaprFileStore(dapr, settings.files), DocxResumeWriter()
+            )
             app.state.checkpoints = lambda run_id: DaprCheckpointStorage(
                 dapr, settings.statestore, run_id, CHECKPOINT_CONTRACTS
             )
@@ -272,13 +322,15 @@ def create_app(
     telemetry: Telemetry | None = None,
     checkpoints: CheckpointsForRun | None = None,
     events: RunEventLog | None = None,
+    exporter: Exporter | None = None,
 ) -> FastAPI:
     """Build the app. Pass all eight fakes in tests; otherwise the real adapters are used.
 
     `settings` default to the process environment. So does `telemetry` with the real adapters;
-    with fakes it defaults to off. `checkpoints` and `events` are used with the fakes only:
-    checkpoints default to ones kept in memory, which are gone when the run ends, and without
-    `events` nothing is recorded.
+    with fakes it defaults to off. `checkpoints`, `events` and `exporter` are used with the
+    fakes only:
+    checkpoints default to ones kept in memory, which are gone when the run ends, without
+    `events` nothing is recorded, and without an `exporter` no file is written.
     """
     title = "CareerCrew Worker"
     fakes = (reader, safety, profiler, matcher, tailor, critic, coach, run_states)
@@ -303,6 +355,7 @@ def create_app(
         app.state.critic = critic
         app.state.coach = coach
         app.state.events = events
+        app.state.exporter = exporter
         app.state.run_states = run_states
         app.state.checkpoints = checkpoints or (lambda _run_id: in_memory_checkpoints())
     app.state.telemetry = telemetry

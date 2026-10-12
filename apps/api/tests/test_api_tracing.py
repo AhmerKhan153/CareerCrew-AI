@@ -29,7 +29,7 @@ def test_a_run_is_one_trace_from_the_request_to_the_dapr_calls() -> None:
     dapr = httpx.AsyncClient(transport=httpx.MockTransport(sidecar), base_url="http://dapr.test")
     telemetry.instrument_client(dapr)
     app = create_app(
-        publisher=DaprJobPublisher(dapr, "jobs", "runs"),
+        publisher=DaprJobPublisher(dapr, "jobs", "runs", "decisions"),
         run_states=DaprRunStateStore(dapr, "statestore"),
         telemetry=telemetry,
     )
@@ -59,7 +59,7 @@ def test_reading_a_run_tags_the_span_with_its_id() -> None:
     )
     telemetry.instrument_client(dapr)
     app = create_app(
-        publisher=DaprJobPublisher(dapr, "jobs", "runs"),
+        publisher=DaprJobPublisher(dapr, "jobs", "runs", "decisions"),
         run_states=DaprRunStateStore(dapr, "statestore"),
         telemetry=telemetry,
     )
@@ -81,7 +81,7 @@ def test_spans_never_hold_the_job_posting() -> None:
     )
     telemetry.instrument_client(dapr)
     app = create_app(
-        publisher=DaprJobPublisher(dapr, "jobs", "runs"),
+        publisher=DaprJobPublisher(dapr, "jobs", "runs", "decisions"),
         run_states=DaprRunStateStore(dapr, "statestore"),
         telemetry=telemetry,
     )
@@ -110,7 +110,7 @@ def test_an_app_built_with_fakes_does_not_trace_unless_asked(
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317")
     dapr = httpx.AsyncClient(base_url="http://dapr.test")
     app = create_app(
-        publisher=DaprJobPublisher(dapr, "jobs", "runs"),
+        publisher=DaprJobPublisher(dapr, "jobs", "runs", "decisions"),
         run_states=DaprRunStateStore(dapr, "statestore"),
     )
 

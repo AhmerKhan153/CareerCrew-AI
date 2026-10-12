@@ -4,7 +4,7 @@
 import { EventType } from "@ag-ui/core";
 
 export type StepStatus = "idle" | "running" | "done";
-export type RunStatus = "idle" | "running" | "finished" | "failed";
+export type RunStatus = "idle" | "running" | "waiting" | "finished" | "failed";
 
 export interface StepView {
   id: string;
@@ -49,10 +49,12 @@ export const STEPS: ReadonlyArray<{ id: string; label: string }> = [
   { id: "tailor", label: "Tailor" },
   { id: "critic", label: "Critic" },
   { id: "approve", label: "Approve" },
+  { id: "export", label: "Export" },
   { id: "coach", label: "Coach" },
 ];
 
 export const STREAM_ERROR = "stream_error";
+export const APPROVAL_REQUESTED = "approval_requested";
 
 export function emptyRun(): RunView {
   return {
@@ -103,6 +105,8 @@ export function applyEvent(view: RunView, event: RunStreamEvent): RunView {
       const label = labelOf(event.stepName);
       return {
         ...view,
+        // A step that starts while the run waited means the owner's decision has arrived.
+        status: started && view.status === "waiting" ? "running" : view.status,
         steps: view.steps.map((step) =>
           step.id === event.stepName
             ? { ...step, status: started ? "running" : "done", detail, traceId }
@@ -134,7 +138,15 @@ export function applyEvent(view: RunView, event: RunStreamEvent): RunView {
       };
     }
     case EventType.CUSTOM:
-      return event.name === STREAM_ERROR ? { ...view, streamBroken: true } : view;
+      if (event.name === STREAM_ERROR) return { ...view, streamBroken: true };
+      if (event.name === APPROVAL_REQUESTED) {
+        return {
+          ...view,
+          status: "waiting",
+          timeline: [...view.timeline, entry("Waiting for your decision", "run")],
+        };
+      }
+      return view;
     default:
       return view;
   }
