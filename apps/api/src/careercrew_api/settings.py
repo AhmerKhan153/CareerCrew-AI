@@ -1,5 +1,6 @@
 """API configuration. Every value comes from environment variables (see `.env.example`)."""
 
+import math
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ class Settings:
     pubsub: str
     jobs_topic: str
     statestore: str
+    events_poll_seconds: float
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
@@ -26,4 +28,15 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         pubsub=source.get("DAPR_PUBSUB", "jobs"),
         jobs_topic=source.get("JOBS_TOPIC", "runs"),
         statestore=source.get("DAPR_STATESTORE", "statestore"),
+        events_poll_seconds=_seconds(source.get("EVENTS_POLL_SECONDS", "1")),
     )
+
+
+def _seconds(value: str) -> float:
+    try:
+        seconds = float(value)
+    except ValueError:
+        seconds = math.nan
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError(f"EVENTS_POLL_SECONDS must be a positive number, got {value!r}")
+    return seconds

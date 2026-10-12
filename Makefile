@@ -1,6 +1,6 @@
 # One set of commands for humans, AI assistants and CI.
 .DEFAULT_GOAL := help
-.PHONY: help setup up down models api worker mcp coach logs fmt lint typecheck test eval check
+.PHONY: help setup up down models api worker mcp coach web web-setup web-check logs fmt lint typecheck test eval check
 
 help: ## Show available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -62,6 +62,15 @@ COACH_PORT ?= 8003
 
 coach: ## Start the Interview Coach (http://localhost:8003; needs `make up` and `make models`)
 	uv run uvicorn careercrew_coach.main:create_app --factory --port $(COACH_PORT)
+
+web-setup: ## Install the web app's dependencies (needs Node.js 22)
+	cd apps/web && npm ci
+
+web: ## Start Mission Control (http://localhost:5173; needs `make api` and `make web-setup`)
+	cd apps/web && npm run dev
+
+web-check: ## Type-check, test and build the web app (CI runs this as its own job)
+	cd apps/web && npm run check && npm run build
 
 logs: ## Tail logs from the local stack
 	docker compose logs -f --tail 100

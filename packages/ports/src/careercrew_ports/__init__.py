@@ -14,6 +14,7 @@ from careercrew_ports.resume_tools import (
     ResumeTools,
     ResumeToolsError,
 )
+from careercrew_ports.run_events import RunEventError, RunEventLog
 from careercrew_ports.run_state import RunStateError, RunStateStore
 from careercrew_ports.safety import SafetyCheck, SafetyCheckError
 
@@ -36,6 +37,8 @@ __all__ = [
     "ResumeStoreError",
     "ResumeTools",
     "ResumeToolsError",
+    "RunEventError",
+    "RunEventLog",
     "RunStateError",
     "RunStateStore",
     "SafetyCheck",

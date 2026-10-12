@@ -11,9 +11,10 @@ from careercrew_agents import (
     Tailor,
     default_steps,
     in_memory_checkpoints,
+    record,
     run_tailoring,
 )
-from careercrew_contracts import RunRequest, RunState, RunStatus
+from careercrew_contracts import RunEventType, RunRequest, RunState, RunStatus
 from careercrew_ports import (
     ChatModelError,
     Coach,
@@ -22,6 +23,7 @@ from careercrew_ports import (
     FileStoreError,
     ResumeStoreError,
     ResumeToolsError,
+    RunEventLog,
     RunStateStore,
     SafetyCheck,
     SafetyCheckError,
@@ -57,6 +59,7 @@ async def process_run(
     run_states: RunStateStore,
     checkpoints: CheckpointStorage | None = None,
     tracer: Tracer | None = None,
+    events: RunEventLog | None = None,
 ) -> None:
     """Run the tailoring workflow for the run and save the outcome.
 
@@ -75,11 +78,15 @@ async def process_run(
         return
 
     await run_states.save(RunState(run_id=run_id, status=RunStatus.RUNNING))
-    steps = default_steps(safety, reader, profiler, matcher, tailor, critic, coach, tracer)
+    steps = default_steps(safety, reader, profiler, matcher, tailor, critic, coach, tracer, events)
+    await record(events, run_id, RunEventType.RUN_STARTED)
     try:
         result = await run_tailoring(request, steps, checkpoints or in_memory_checkpoints())
     except _RUN_FAILURES as exc:
         logger.warning("Run %s failed: %s", run_id, exc)
         await run_states.save(RunState(run_id=run_id, status=RunStatus.FAILED, error=str(exc)))
+        # The reason is the adapter's own wording, the same that is saved as the run's error.
+        await record(events, run_id, RunEventType.RUN_ERROR, detail=str(exc)[:120])
         return
     await run_states.save(RunState(run_id=run_id, status=RunStatus.SUCCEEDED, result=result))
+    await record(events, run_id, RunEventType.RUN_FINISHED)

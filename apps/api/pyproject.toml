@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "CareerCrew API: accepts tailoring runs and queues them for the Worker."
 requires-python = ">=3.12"
 dependencies = [
+  "ag-ui-protocol>=1.0,<2",   # the official AG-UI event types and their SSE encoder
   "careercrew-contracts",
   "careercrew-dapr",
   "careercrew-ports",

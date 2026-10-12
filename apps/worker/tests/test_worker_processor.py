@@ -11,6 +11,8 @@ from careercrew_contracts import (
     JobRequirement,
     JobRequirements,
     MatchReport,
+    RunEvent,
+    RunEventType,
     RunRequest,
     RunResult,
     RunState,
@@ -508,3 +510,73 @@ def test_a_tailor_or_critic_that_cannot_work_fails_the_run_with_the_reason(
     )
 
     assert store.saved[-1] == RunState(run_id=RUN.run_id, status=RunStatus.FAILED, error=str(error))
+
+
+class MemoryEvents:
+    def __init__(self) -> None:
+        self.events: list[RunEvent] = []
+
+    async def append(self, event: RunEvent) -> None:
+        self.events.append(event)
+
+    async def read(self, run_id: str) -> list[RunEvent]:
+        return list(self.events)
+
+
+def _process(events: MemoryEvents, store: FakeStore, tailor: object | None = None) -> None:
+    asyncio.run(
+        process_run(
+            RUN,
+            FakeSafety(),
+            FakeReader(),
+            FakeProfiler(),
+            FakeMatcher(),
+            tailor or FakeTailor(),  # type: ignore[arg-type]
+            FakeCritic(),
+            FakeCoach(),
+            store,
+            events=events,
+        )
+    )
+
+
+def test_a_run_is_recorded_from_its_start_through_every_step_to_its_end() -> None:
+    events = MemoryEvents()
+
+    _process(events, FakeStore())
+
+    kinds = [event.type for event in events.events]
+    assert (kinds[0], kinds[-1]) == (RunEventType.RUN_STARTED, RunEventType.RUN_FINISHED)
+    assert kinds.count(RunEventType.STEP_STARTED) == kinds.count(RunEventType.STEP_FINISHED) == 7
+
+
+def test_a_failed_run_ends_with_an_error_event_that_gives_the_saved_reason() -> None:
+    events = MemoryEvents()
+    error = ChatModelError("Could not reach the model: APITimeoutError")
+
+    _process(events, FakeStore(), FailingTailor(error))
+
+    last = events.events[-1]
+    assert (last.type, last.detail) == (RunEventType.RUN_ERROR, str(error))
+    assert RunEventType.RUN_FINISHED not in [event.type for event in events.events]
+
+
+@pytest.mark.parametrize("status", [RunStatus.SUCCEEDED, RunStatus.FAILED])
+def test_a_repeated_delivery_of_a_finished_run_records_nothing(status: RunStatus) -> None:
+    events = MemoryEvents()
+
+    _process(events, FakeStore(existing=RunState(run_id=RUN.run_id, status=status)))
+
+    assert events.events == []
+
+
+def test_a_long_failure_reason_is_cut_to_fit_the_event_and_the_run_still_ends_failed() -> None:
+    events = MemoryEvents()
+    store = FakeStore()
+    error = ResumeToolsError("The resume tool search_resume failed: " + "x" * 200)
+
+    _process(events, store, FailingTailor(error))
+
+    assert store.saved[-1].status is RunStatus.FAILED
+    last = events.events[-1]
+    assert (last.type, last.detail) == (RunEventType.RUN_ERROR, str(error)[:120])

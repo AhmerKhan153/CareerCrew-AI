@@ -79,6 +79,25 @@ def test_health_checks_are_not_traced() -> None:
     assert spans.get_finished_spans() == ()
 
 
+def test_only_the_stream_of_a_runs_events_is_left_out_not_every_path_that_ends_like_it() -> None:
+    telemetry, spans = in_memory_telemetry()
+    app = FastAPI(telemetry=telemetry.fastapi_config())
+    run_id = "0123456789abcdef0123456789abcdef"
+
+    @app.get("/runs/{run}/events")
+    @app.get("/topics/{topic}/events")
+    async def anything() -> dict[str, str]:
+        return {}
+
+    client = TestClient(app)
+    client.get(f"/runs/{run_id}/events")
+    assert spans.get_finished_spans() == ()
+
+    client.get("/topics/orders/events")
+    client.get("/runs/not-a-run-id/events")
+    assert len(spans.get_finished_spans()) == 2
+
+
 def test_an_instrumented_client_sends_the_trace_context_with_each_request() -> None:
     telemetry, spans = in_memory_telemetry()
     seen: list[httpx.Request] = []

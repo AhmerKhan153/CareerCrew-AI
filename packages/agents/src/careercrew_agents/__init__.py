@@ -7,6 +7,7 @@ from agent_framework import CheckpointStorage
 
 from careercrew_agents.coach import CoachAgent, CoachPrompt, InterviewCoach
 from careercrew_agents.critic import Critic, CriticAgent, CriticPrompt, ResumeCritic
+from careercrew_agents.events import record
 from careercrew_agents.match import Matcher, ResumeMatcher
 from careercrew_agents.profile import Profiler, ResumeProfiler
 from careercrew_agents.reader import MAX_POSTING_CHARS, Reader, ReaderAgent, ReaderPrompt
@@ -53,6 +54,7 @@ __all__ = [
     "default_steps",
     "in_memory_checkpoints",
     "load_prompt",
+    "record",
     "run_tailoring",
     "supported_only",
 ]

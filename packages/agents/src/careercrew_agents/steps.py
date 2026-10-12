@@ -9,13 +9,15 @@ for.
 """
 
 import logging
-from contextlib import AbstractContextManager
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Never
 
 from agent_framework import Executor, WorkflowContext, handler
 
 from careercrew_agents.critic import Critic
+from careercrew_agents.events import record
 from careercrew_agents.match import Matcher
 from careercrew_agents.profile import Profiler
 from careercrew_agents.reader import MAX_POSTING_CHARS, Reader
@@ -28,12 +30,13 @@ from careercrew_contracts import (
     JobRequirements,
     MatchReport,
     ResumeProfile,
+    RunEventType,
     RunRequest,
     RunResult,
     SafetyVerdict,
     TailoredResume,
 )
-from careercrew_ports import Coach, CoachError, SafetyCheck
+from careercrew_ports import Coach, CoachError, RunEventLog, SafetyCheck
 from careercrew_telemetry import (
     COACH_ANSWERED_ATTRIBUTE,
     SAFETY_FLAGGED_ATTRIBUTE,
@@ -56,16 +59,30 @@ RESULT_KEY = "result"
 
 
 class _Step(Executor):
-    """A workflow step with a fixed ID and one span per call."""
+    """A workflow step with a fixed ID, one span per call and an event when it starts and ends."""
 
     STEP_ID = ""
 
     def __init__(self, tracer: Tracer | None = None) -> None:
         super().__init__(id=self.STEP_ID)
         self._tracer = tracer or Telemetry.disabled().tracer(__name__)
+        # Set by `default_steps`; without it the step records no events.
+        self.events: RunEventLog | None = None
 
-    def _span(self) -> AbstractContextManager[Span]:
-        return self._tracer.start_as_current_span(f"step {self.id}")
+    @asynccontextmanager
+    async def _step(self, run_id: str, detail: str = "") -> AsyncIterator[Span]:
+        """Run the step's work inside its span, between a started and a finished event.
+
+        A step that raises leaves no finished event: the run's error event says how it ended.
+        """
+        with self._tracer.start_as_current_span(f"step {self.id}") as span:
+            await record(
+                self.events, run_id, RunEventType.STEP_STARTED, step=self.id, detail=detail
+            )
+            yield span
+            await record(
+                self.events, run_id, RunEventType.STEP_FINISHED, step=self.id, detail=detail
+            )
 
 
 class ReaderStep(_Step):
@@ -85,7 +102,7 @@ class ReaderStep(_Step):
 
     @handler
     async def read(self, request: RunRequest, ctx: WorkflowContext[JobRequirements]) -> None:
-        with self._span():
+        async with self._step(request.run_id):
             ctx.set_state(SAFETY_KEY, await self._check(request))
             requirements = await self._reader.extract(request)
             # Match and Tailor read the requirements from the state.
@@ -123,7 +140,7 @@ class ProfileStep(_Step):
     async def profile(
         self, requirements: JobRequirements, ctx: WorkflowContext[ResumeProfile]
     ) -> None:
-        with self._span():
+        async with self._step(requirements.run_id):
             resume_file = _text_state(ctx.get_state(RESUME_FILE_KEY), RESUME_FILE_KEY)
             resume_id = await self._profiler.profile(resume_file)
             await ctx.send_message(
@@ -148,7 +165,7 @@ class MatchStep(_Step):
 
     @handler
     async def match(self, profile: ResumeProfile, ctx: WorkflowContext[MatchReport]) -> None:
-        with self._span():
+        async with self._step(profile.run_id):
             report = await self._matcher.match(_requirements(ctx), profile.resume_id)
             await ctx.send_message(report)
 
@@ -168,7 +185,7 @@ class TailorStep(_Step):
 
     @handler
     async def first_draft(self, report: MatchReport, ctx: WorkflowContext[TailoredResume]) -> None:
-        with self._span():
+        async with self._step(report.run_id, "round 1"):
             ctx.set_state(REPORT_KEY, report.model_dump_json())
             draft = await self._tailor.first_draft(_requirements(ctx), report)
             await self._send(draft, ctx)
@@ -177,7 +194,7 @@ class TailorStep(_Step):
     async def next_draft(
         self, verdict: CriticVerdict, ctx: WorkflowContext[TailoredResume]
     ) -> None:
-        with self._span():
+        async with self._step(verdict.run_id, f"round {verdict.round + 1}"):
             report = MatchReport.model_validate_json(
                 _text_state(ctx.get_state(REPORT_KEY), REPORT_KEY)
             )
@@ -200,7 +217,7 @@ class CriticStep(_Step):
 
     @handler
     async def review(self, draft: TailoredResume, ctx: WorkflowContext[CriticVerdict]) -> None:
-        with self._span():
+        async with self._step(draft.run_id, f"round {draft.round}"):
             await ctx.send_message(await self._critic.review(draft))
 
 
@@ -215,7 +232,7 @@ class ApproveStep(_Step):
 
     @handler
     async def approve(self, verdict: CriticVerdict, ctx: WorkflowContext[TailoredResume]) -> None:
-        with self._span():
+        async with self._step(verdict.run_id):
             await ctx.send_message(supported_only(_draft(ctx), verdict))
 
 
@@ -236,7 +253,7 @@ class CoachStep(_Step):
 
     @handler
     async def coach(self, resume: TailoredResume, ctx: WorkflowContext[Never, str]) -> None:
-        with self._span() as span:
+        async with self._step(resume.run_id) as span:
             interview = await self._interview(ctx)
             span.set_attribute(COACH_ANSWERED_ATTRIBUTE, interview is not None)
             result = RunResult(
@@ -315,16 +332,21 @@ def default_steps(
     critic: Critic,
     coach: Coach,
     tracer: Tracer | None = None,
+    events: RunEventLog | None = None,
 ) -> Steps:
-    return Steps(
-        reader=ReaderStep(safety, reader, tracer),
-        profile=ProfileStep(profiler, tracer),
-        match=MatchStep(matcher, tracer),
-        tailor=TailorStep(tailor, tracer),
-        critic=CriticStep(critic, tracer),
-        approve=ApproveStep(tracer),
-        coach=CoachStep(coach, tracer),
-    )
+    """The seven real steps. With `events`, each records when it starts and finishes."""
+    built: list[_Step] = [
+        ReaderStep(safety, reader, tracer),
+        ProfileStep(profiler, tracer),
+        MatchStep(matcher, tracer),
+        TailorStep(tailor, tracer),
+        CriticStep(critic, tracer),
+        ApproveStep(tracer),
+        CoachStep(coach, tracer),
+    ]
+    for step in built:
+        step.events = events
+    return Steps(*built)
 
 
 def _text_state(value: object, key: str) -> str:

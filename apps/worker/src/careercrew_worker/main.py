@@ -33,13 +33,14 @@ from careercrew_agents import (
     load_prompt,
 )
 from careercrew_contracts import RunRequest, RunState, RunStatus
-from careercrew_dapr import DaprFileStore, DaprRunStateStore
+from careercrew_dapr import DaprFileStore, DaprRunEventLog, DaprRunStateStore
 from careercrew_dapr.checkpoints import DaprCheckpointStorage
 from careercrew_documentdb import resume_store_from_secret
 from careercrew_models import OpenAIEmbedder, agent_chat_client, open_model_client
 from careercrew_ports import (
     CheckpointStoreError,
     Coach,
+    RunEventLog,
     RunStateError,
     RunStateStore,
     SafetyCheck,
@@ -113,6 +114,7 @@ async def handle_run(request: Request) -> dict[str, str]:
                 state.run_states,
                 state.checkpoints(delivery.data.run_id),
                 telemetry.tracer("careercrew_worker.workflow"),
+                state.events,
             )
         except RunStateError:
             logger.exception("Could not save run %s; asking Dapr to retry", delivery.data.run_id)
@@ -179,6 +181,7 @@ async def _adapters_lifespan(app: FastAPI) -> AsyncIterator[None]:
             telemetry.instrument_client(coach_http)
             app.state.coach = A2ACoach(coach_http, settings.coach_url)
             app.state.run_states = DaprRunStateStore(dapr, settings.statestore)
+            app.state.events = DaprRunEventLog(dapr, settings.statestore)
             app.state.checkpoints = lambda run_id: DaprCheckpointStorage(
                 dapr, settings.statestore, run_id, CHECKPOINT_CONTRACTS
             )
@@ -268,12 +271,14 @@ def create_app(
     settings: Settings | None = None,
     telemetry: Telemetry | None = None,
     checkpoints: CheckpointsForRun | None = None,
+    events: RunEventLog | None = None,
 ) -> FastAPI:
     """Build the app. Pass all eight fakes in tests; otherwise the real adapters are used.
 
     `settings` default to the process environment. So does `telemetry` with the real adapters;
-    with fakes it defaults to off. `checkpoints` is used with the fakes only and defaults to
-    checkpoints kept in memory, which are gone when the run ends.
+    with fakes it defaults to off. `checkpoints` and `events` are used with the fakes only:
+    checkpoints default to ones kept in memory, which are gone when the run ends, and without
+    `events` nothing is recorded.
     """
     title = "CareerCrew Worker"
     fakes = (reader, safety, profiler, matcher, tailor, critic, coach, run_states)
@@ -297,6 +302,7 @@ def create_app(
         app.state.tailor = tailor
         app.state.critic = critic
         app.state.coach = coach
+        app.state.events = events
         app.state.run_states = run_states
         app.state.checkpoints = checkpoints or (lambda _run_id: in_memory_checkpoints())
     app.state.telemetry = telemetry

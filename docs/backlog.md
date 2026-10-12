@@ -159,11 +159,17 @@ whole trace visible.
 - **Refs:** ADR-0012
 
 ### P2-07 · Mission Control with AG-UI
-- **Status:** todo
+- **Status:** done
 - **Story:** As a user, I watch every step of my run live.
 - **Acceptance criteria:**
-  - [ ] Every workflow step emits AG-UI events; the API streams them over SSE
-  - [ ] React + Vite app shows a live timeline and run graph, with a trace link per step
+  - [x] Every workflow step emits AG-UI events; the API streams them over SSE
+        (the Worker records `RunEvent`s; `GET /runs/{run_id}/events` sends them as AG-UI events; seen live
+        on 11 Oct: 20 events of one run, as they happened)
+  - [x] React + Vite app shows a live timeline and run graph, with a trace link per step
+        (`apps/web`; driven through a real run in a headless browser on 12 Oct: steps lit up in order, 20
+        timeline entries, the result shown, a late page replayed the run, and a trace link opened that
+        trace in the Aspire Dashboard)
+- **Refs:** ADR-0013
 
 ### P2-08 · Human approval and DOCX
 - **Status:** todo

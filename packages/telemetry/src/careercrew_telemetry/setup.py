@@ -1,6 +1,7 @@
 """Set up tracing for one service: where spans go and what is traced automatically."""
 
 import os
+import re
 from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass
 from typing import Any
@@ -17,11 +18,17 @@ from opentelemetry.trace import NoOpTracerProvider, Tracer
 from careercrew_telemetry.run_scope import RunIdSpanProcessor
 from careercrew_telemetry.scrub import ScrubbingSpanExporter
 
+# The API's stream of a run's events: one request that stays open for minutes.
+_EVENT_STREAM = re.compile(r"/runs/[0-9a-f]{32}/events")
+
 
 def _is_untraced(scope: MutableMapping[str, Any]) -> bool:
-    """Probes and Dapr's own start-up calls would bury the runs in the dashboard."""
+    """Probes, Dapr's own start-up calls and the minutes-long event stream of a page that
+    watches a run would bury the runs in the dashboard."""
     path = str(scope.get("path", ""))
-    return path == "/health" or path.startswith("/dapr/")
+    return (
+        path == "/health" or path.startswith("/dapr/") or _EVENT_STREAM.fullmatch(path) is not None
+    )
 
 
 @dataclass(frozen=True)

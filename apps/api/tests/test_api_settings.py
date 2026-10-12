@@ -30,3 +30,14 @@ def test_values_come_from_the_environment() -> None:
 def test_invalid_dapr_port_fails_at_startup(port: str) -> None:
     with pytest.raises(ValueError, match="DAPR_HTTP_PORT"):
         load_settings({"DAPR_HTTP_PORT": port})
+
+
+def test_the_event_stream_looks_for_new_events_once_a_second_unless_told_otherwise() -> None:
+    assert load_settings({}).events_poll_seconds == 1.0
+    assert load_settings({"EVENTS_POLL_SECONDS": "0.25"}).events_poll_seconds == 0.25
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "often", "nan", "inf"])
+def test_a_poll_interval_that_is_not_a_positive_number_fails_at_startup(value: str) -> None:
+    with pytest.raises(ValueError, match="EVENTS_POLL_SECONDS"):
+        load_settings({"EVENTS_POLL_SECONDS": value})
